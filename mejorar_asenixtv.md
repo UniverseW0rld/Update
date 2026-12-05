@@ -144,11 +144,90 @@ Si se pierde, es otra ida y vuelta por cada reproducción, y resolverla es barat
 
 ---
 
+## 6. Los saltos de ±10 s: que aguanten pulsar varias veces
+
+**Cómo está hoy** (función `li(e)` en `app.js`, línea 12308): cada pulsación
+**salta de inmediato**.
+
+```js
+var a = xe.currentTime || 0,
+  i = Math.max(0, Math.min(t, a + e));
+try {
+  xe.currentTime = i;   // ← salto inmediato, en cada pulsación
+} catch (e) {}
+```
+
+Y se llama desde cuatro sitios con valores fijos: `li(10)`, `li(-10)`, `li(15)` y
+`li(-15)`.
+
+**El problema:** si pulsas cinco veces seguidas para avanzar 50 segundos, pides
+**cinco saltos**. Cada uno hace que el reproductor tire su búfer, pida datos
+nuevos y vuelva a arrancar el descodificador. Los cuatro primeros son trabajo
+tirado, porque ya no vas a ver esa posición. Y en una tele de 1 GB con el vídeo
+pasando por el proxy local, eso se nota: imagen congelada, o que el salto se queda
+a medias.
+
+**Cómo lo resuelve `youtube`** (`player/jump-keys.ts`). Su comentario:
+
+> *Las pulsaciones sueltas suman 10 s cada una; manteniendo la tecla, como en el
+> reproductor de YouTube, salta más lejos cuanto más se mantiene... **el
+> reproductor lo ejecuta de una vez**, y el de una tecla mantenida cuando sus
+> repeticiones paran.*
+
+O sea: **acumula y salta una sola vez**. Cinco pulsaciones son *un* salto de 50
+segundos, no cinco de 10. Es lo mismo que hace el reproductor de YouTube, y es la
+razón de que allí los saltos se sientan instantáneos.
+
+### La mejora
+
+Que `li()` **no salte en el momento**, sino que sume el desplazamiento y lo
+ejecute cuando dejas de pulsar:
+
+1. Acumular lo pedido en una variable (`pendingSeek += e`).
+2. Mostrar en la barra la posición **a la que vas a ir**, de inmediato. Esto es
+   importante: la respuesta visual no se retrasa, solo el salto real.
+3. Reiniciar un temporizador corto en cada pulsación (**unos 300–400 ms**).
+4. Cuando el temporizador se cumple, hacer **un solo** `currentTime = ...`.
+
+Lo que gana el espectador: la barra responde igual de rápido que ahora, pero el
+vídeo solo se reposiciona una vez.
+
+### Dos avisos importantes
+
+**1. En TV en vivo no se toca nada.** Esto es intocable y está en `AGENTS.md`
+sección 7.3: en `X.playerMode === "live"` **jamás se altera `currentTime`**,
+porque *«destruye la sincronización del demuxer nativo de Starfish y dispara
+`MEDIA_ERR_DECODE` (err=3), congelando la imagen»*.
+
+La función `li()` actual ya distingue el caso live (pone un `liveGuardUntil`), así
+que la acumulación debería aplicarse **solo a VOD**, dejando el camino de live
+exactamente como está.
+
+**2. Es zona protegida.** `AGENTS.md` sección 1 nombra «seek» entre las rutas de
+`app.js` que no se tocan sin decir **«modificar reproducción»**. Así que esta
+mejora necesita tu autorización explícita, a diferencia de las otras.
+
+### Por qué merece la pena aun así
+
+Es la mejora que más se nota en el uso diario, y el cambio es pequeño y
+localizado: una variable, un temporizador y mover una línea. No cambia cómo se
+resuelve el vídeo ni cómo se conecta al portal.
+
+Y el riesgo está acotado: si algo sale mal, se nota al primer salto que pruebes.
+No es de esos fallos que aparecen tres días después.
+
+---
+
 ## El orden que yo seguiría
 
 1. **La caché de carátulas en webOS** — se nota enseguida, no toca nada protegido.
 2. **Precargar al descansar el foco** — la función ya existe; solo cambia desde
-   dónde se llama. Es la que más se nota al usar la app.
-3. **El verificador** — barato, y es lo que permite tocar el resto con red.
-4. **El parseo en worker** — más trabajo, pero es donde está el medio segundo de bloqueo.
-5. **El diagnóstico general** — cuando quieras dejar de depurar a ciegas.
+   dónde se llama. Es la que más se nota al elegir un título.
+3. **Acumular los saltos de ±10 s** — cambio pequeño y muy visible, pero **toca
+   zona protegida**: necesita que digas «modificar reproducción».
+4. **El verificador** — barato, y es lo que permite tocar el resto con red.
+5. **El parseo en worker** — más trabajo, pero es donde está el medio segundo de bloqueo.
+6. **El diagnóstico general** — cuando quieras dejar de depurar a ciegas.
+
+Las dos primeras no necesitan autorización y se pueden hacer ya. La tercera es la
+que más agradecerías usando la app, pero empieza por pedírtela.
