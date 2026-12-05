@@ -57,9 +57,98 @@ Esto me parece igual de importante:
 
 ---
 
+## 5. Que reproduzca rápido al pulsar una carátula
+
+Esta es la que más se nota al usar la app, así que va aparte.
+
+**Lo que pasa hoy al pulsar OK sobre una carátula:**
+
+1. Se abre la ficha. Si es serie, hay que cargar los capítulos («Cargando
+   capítulos…»).
+2. Se pide `mediaInfo` al portal: duración, pistas de audio, subtítulos.
+3. Se pide `resolve` (o `resolveSmooth` en Modo fluido), que devuelve la URL.
+4. Antes de abrir la conexión, se resuelve la IP por DoH.
+5. Empieza a cargar el vídeo.
+
+**El problema:** esos pasos son en cadena, y **ninguno empieza hasta que pulsas**.
+Entre la pulsación y el primer fotograma caben varias idas y vueltas al portal.
+
+**La buena noticia: ya tienes el mecanismo hecho.** En la versión 3.1.82
+(autorizada el 2026-11-25) escribiste `prefetchEpisodeInfo()`, y hace exactamente
+lo que hace falta. Su comentario:
+
+> *precarga de la información de audio (mediaInfo) de un capítulo, para que el
+> cambio de capítulo en pantalla completa no espere al portal. **Solo lee**:
+> guarda la respuesta en `un` igual que `Mn()`, sin tocar la interfaz (`An`) ni
+> pedir el enlace del vídeo (`resolve` / `resolveSmooth` siguen igual).*
+
+Pero hoy solo se usa para **los capítulos vecinos** del que estás viendo
+(`prefetchNeighborEpisodes`: el siguiente y el anterior). **No se usa en el
+catálogo.** Si estás en el inicio con el foco sobre una película, no se precarga
+nada de ella.
+
+### La mejora: precargar la carátula enfocada
+
+Es exactamente lo que `youtube` hace, y que allí tiene nombre propio: la carga
+`ahead`, «un vídeo que ya descansó en su casilla». Si dejas el cursor quieto sobre
+una tarjeta, empieza a cargarla **antes de que pulses OK**. Por eso allí ese caso
+tiene un presupuesto de arranque de **600 ms**, frente a 1300 de un vídeo normal.
+
+Aplicado aquí:
+
+- Cuando el foco **descansa** sobre una carátula (unos 400–600 ms quieto, no al
+  pasar de largo), llamar a `prefetchEpisodeInfo` con ese título.
+- Al pulsar OK, el paso 2 ya está hecho: la respuesta está en `un`.
+
+**Por qué esto es de bajo riesgo:** la función ya existe, ya está probada en
+producción desde la 3.1.82, y su propio comentario deja claro que **solo lee**: no
+toca la interfaz ni pide el enlace del vídeo. Lo único nuevo sería **desde dónde
+se llama**.
+
+Ya hay además un precedente de llamarla desde el foco: la línea 13231 dice
+*«precarga el capítulo marcado si el foco se...»*. Es el mismo patrón, aplicado al
+catálogo.
+
+### Dos reglas que copiaría de `youtube`
+
+**1. Esperar a que el foco descanse, no precargar al pasar.** Si precargas en cada
+movimiento del mando, bajando por una fila de 30 carátulas lanzas 30 peticiones y
+dejas la app peor que antes. `youtube` usa la idea de «tile que ha descansado»
+justo por eso.
+
+**2. Ceder el paso.** Ya tienes esta idea en el código (línea 7285): *«las
+precargas silenciosas ceden el paso a TV en vivo y lo demás»*. La precarga del
+foco debería ceder igual, y cancelarse si el foco se mueve.
+
+### Lo que NO haría
+
+**No precargar el `resolve`.** Es tentador, pero:
+
+- `resolve` devuelve una URL con token, que **caduca**. Precargarla puede dar una
+  URL muerta.
+- En Modo fluido, `resolveSmooth` **arranca un FFmpeg**. Precargar eso significa
+  arrancar procesos de FFmpeg para vídeos que nadie va a ver, en una tele de 1 GB.
+- Y `resolve` es **zona protegida** en `AGENTS.md`: haría falta autorización
+  explícita.
+
+Precargar solo `mediaInfo` ya ahorra una ida y vuelta completa, y es la parte sin
+riesgo.
+
+### Lo otro que ayudaría: cachear la IP del portal
+
+El paso 4 (resolver la IP por DoH) pasa **antes de cada conexión**. El `README.md`
+dice que el resultado se conserva en caché, así que puede que esto ya esté
+resuelto; convendría comprobar si la caché sobrevive entre vídeos o se pierde.
+
+Si se pierde, es otra ida y vuelta por cada reproducción, y resolverla es barato.
+
+---
+
 ## El orden que yo seguiría
 
 1. **La caché de carátulas en webOS** — se nota enseguida, no toca nada protegido.
-2. **El verificador** — barato, y es lo que permite tocar el resto con red.
-3. **El parseo en worker** — más trabajo, pero es donde está el medio segundo de bloqueo.
-4. **El diagnóstico general** — cuando quieras dejar de depurar a ciegas.
+2. **Precargar al descansar el foco** — la función ya existe; solo cambia desde
+   dónde se llama. Es la que más se nota al usar la app.
+3. **El verificador** — barato, y es lo que permite tocar el resto con red.
+4. **El parseo en worker** — más trabajo, pero es donde está el medio segundo de bloqueo.
+5. **El diagnóstico general** — cuando quieras dejar de depurar a ciegas.
