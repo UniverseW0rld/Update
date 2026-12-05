@@ -282,7 +282,12 @@ necesitarían tu autorización.
 
 ---
 
-## 8. Por qué saltar a los 50 min es lento aquí e instantáneo en YouTube
+## 8. Por qué saltar a los 50 min es lento — versión Modo fluido
+
+> ⚠️ **Esta sección aplica solo si usas el Modo fluido.** Tú no lo usas («trae
+> problemas»), así que **el diagnóstico que de verdad te afecta es el punto 9**.
+> Dejo esta aquí porque explica el Modo fluido y sirve para las LG, donde sí hace
+> falta.
 
 Fui a buscar la causa al código y **está documentada por ti mismo, con medición
 incluida**. Esta sección explica el porqué, que es lo que permite decidir qué
@@ -424,16 +429,193 @@ procedimiento ya lo tienes rodado.
 
 ---
 
-## El orden que yo seguiría
+## 9. El salto lejano en modo Normal — el caso que te afecta
 
-1. **La caché de carátulas en webOS** — se nota enseguida, no toca nada protegido.
-2. **Precargar al descansar el foco** — la función ya existe; solo cambia desde
-   dónde se llama. Es la que más se nota al elegir un título.
-3. **Medir el salto lejano por tramos** — no cambia nada, solo dice dónde se va el
-   tiempo. Es el paso previo para arreglarlo con criterio.
-4. **El verificador** — barato, y es lo que permite tocar el resto con red.
-5. **El parseo en worker** — más trabajo, pero es donde está el medio segundo de bloqueo.
-6. **El diagnóstico general** — cuando quieras dejar de depurar a ciegas.
+Como **no usas el Modo fluido**, el punto 8 no describe tu problema. En modo
+Normal no hay FFmpeg que rearrancar ni bytes que estimar: el camino es otro, y la
+causa también.
 
-Las tres primeras no necesitan autorización y se pueden hacer ya. Los saltos de
-±10 s (punto 6) **ya están resueltos**: no hay nada que hacer ahí.
+### Qué pasa al pedir el minuto 50
+
+El proxy decide entre dos caminos (`proxy.js`, línea 1071):
+
+```js
+-1 !== c.url.indexOf(".m3u8") || -1 === u.indexOf(".m3u8")
+  ? forward(e, t, c, l)          // reenvía tal cual
+  : sendVirtualHls(e, t, l, c);  // fabrica el manifiesto HLS
+```
+
+- **`forward`**: pasa el archivo del CDN al reproductor sin más.
+- **`sendVirtualHls`**: construye un manifiesto HLS con los segmentos que el
+  indexador ha encontrado, cada uno con su rango de bytes.
+
+Para un `.ts` del portal entra por `sendVirtualHls`, que es quien usa
+`ts-indexer`.
+
+### La causa: el índice se construye desde el principio
+
+Esto es lo que lo explica todo. En `ts-indexer.js`, el indexador:
+
+- Empieza en `offset: 0`.
+- Lee en bloques de 2 MB: `var t = Math.floor(2097152 / PACKET) * PACKET`.
+- Avanza siempre hacia adelante: `n.offset = p + 1`.
+- Entre bloque y bloque cede el hilo: `setTimeout(c, 0)`.
+
+**No se puede consultar por un punto.** No hay forma de preguntarle «dime el byte
+del minuto 50»: para saberlo tiene que **haber indexado hasta allí**.
+
+Y `sendVirtualHls` lo refleja: si el índice todavía no tiene segmentos que cubran
+lo que pides, llama a `a.when(...)` y **espera** a que el indexador llegue.
+
+**De ahí viene lo que notas:** cuanto más lejos saltas, más esperas, porque el
+índice va leyendo la película desde el principio para alcanzar ese punto.
+
+### Por qué YouTube es instantáneo y esto no
+
+| | `youtube` | `asenix-tv` en Normal |
+| --- | --- | --- |
+| **El índice** | Viene en la respuesta del servidor, ya hecho | Hay que construirlo leyendo el archivo |
+| **Para ir al min 50** | Mira el índice, pide ese trozo | Indexa desde el byte 0 hasta llegar |
+| **Coste** | Una petición | Leer buena parte de la película |
+
+No es que el código esté mal hecho: es que el portal **no da índice** y YouTube sí.
+Toda la diferencia está ahí.
+
+### Las cuatro mejoras posibles
+
+**1. Guardar el índice por título** — la más barata, y la que yo haría primero.
+
+Una vez indexada una película, el índice son cuatro datos por segmento (inicio,
+fin, duración). Guardarlo haría que **la segunda vez que veas esa película el
+salto fuera inmediato**, porque el índice ya está.
+
+Es exactamente la idea de `page-store.ts` en `youtube`: la segunda vez siempre es
+más rápida que la primera. Y no cambia nada de cómo se indexa: solo se guarda el
+resultado.
+
+**2. Indexar en paralelo desde el punto pedido** — la mejora de fondo.
+
+Hoy el índice avanza solo desde el 0. Cuando pides el minuto 50, podría lanzar
+**una segunda lectura empezando cerca de ese punto** y rellenar el hueco después.
+
+Es viable porque el indexador **recibe la función de lectura desde fuera**:
+
+```js
+n.indexer = tsIndexer.create(s, function (e, t, r) {
+  readRange(n, e, t, r);
+})
+```
+
+Puede leer de cualquier sitio. Lo que no existe es la lógica para gestionar dos
+frentes a la vez. Es la que más se parecería a YouTube, y la de más trabajo.
+
+**3. Indexar más rápido** — ajuste simple.
+
+Bloques más grandes que 2 MB, y menos `setTimeout(c, 0)` entre ellos, harían que
+llegue antes al minuto 50. Tiene dos costes: más memoria por bloque, y ceder menos
+el hilo (ese `setTimeout` está ahí para no bloquear el servicio). En una box de
+1 GB hay que medirlo antes de subirlo mucho.
+
+**4. Comprobar si el título existe en MP4** — la solución que evita el problema.
+
+`resolve` devuelve `{base}/vod/{mediaId}_media.{ts|mp4}`, así que **algunos
+títulos vienen en MP4**. El MP4 trae índice propio, así que no habría que indexar
+nada: ni `ts-indexer`, ni espera.
+
+Habría que probar `resolve` sobre varios títulos y ver qué extensión devuelven. Si
+muchos ofrecen MP4, es la vía más limpia de todas.
+
+### Qué medir primero
+
+Ahora sé exactamente qué medir: **cuánto tarda el índice en alcanzar el punto
+pedido**. El indexador ya tiene los datos (`n.offset`, `n.segments.length`,
+`n.complete`), así que son unas líneas de registro.
+
+Si el tiempo se va ahí, las mejoras 1 y 2 son el camino. Si resulta que el índice
+ya iba por delante y la espera viene de otra parte, hay que seguir buscando antes
+de tocar nada.
+
+### Sobre las zonas protegidas
+
+Buena noticia: **esto no es Modo fluido**. `AGENTS.md` protege `ffmpeg-relay.js` y
+las rutas `resolve`/`resolveSmooth`, y de `proxy.js` protege solo
+`rewriteHlsManifest` y `noteHls`, **que son de TV en vivo**. El camino del VOD y
+`ts-indexer.js` no están en esa lista.
+
+Aun así, `proxy.js` está nombrado en el documento, así que conviene pedir
+autorización antes de tocarlo.
+
+---
+
+## 10. ¿El Modo fluido consume memoria o CPU en Android TV?
+
+Respuesta corta: **CPU poca, memoria sí, y en Android además casi no hace falta**.
+
+### CPU: poca, por diseño
+
+FFmpeg arranca con `-c copy`, que significa **copiar sin recodificar**. No
+descomprime ni vuelve a comprimir el vídeo: solo cambia el envoltorio, de MPEG-TS
+a MP4 fragmentado. Eso es mover bytes, no procesarlos.
+
+Si recodificara, una box modesta no daría abasto con un 1080p. Así no.
+
+**Una excepción:** cuando `o.aac` está activo, el **audio sí se recodifica**
+(`-c:a aac`, 160 kbps). Es solo audio, así que es poco, pero no es cero.
+
+### Memoria: la de un proceso más
+
+FFmpeg corre como proceso aparte, con sus propios búferes. En una box de 1 GB es
+memoria que deja de tener el reproductor.
+
+### Lo que de verdad cuesta en Android: Node
+
+Esto pasa **aunque no uses el Modo fluido**. El APK son 89,7 MB porque lleva
+`libnode.so` dentro (unos 60 MB por arquitectura), y ese Node **está vivo mientras
+la app funciona**, sirviendo el proxy.
+
+En webOS el servicio Node lo da el sistema; en Android lo pagas tú. Es el precio de
+reutilizar el servicio sin reescribirlo, que a cambio te ahorra mantener dos
+protocolos.
+
+### Y lo importante: en Android el Modo fluido casi no debería hacer falta
+
+El motivo por el que existe está en el `README.md`:
+
+> *Algunos VOD del portal llegan en MPEG-TS con HEVC y **el reproductor de
+> webOS 4** los entrecorta.*
+
+Es un problema **del reproductor de las LG**. En Android no usas ese reproductor:
+usas `NativePlayer.java` con **IJK**, que es FFmpeg con MediaCodec por hardware, y
+tu propio comentario dice que es *«el que va fluido en estos TV box»*.
+
+Eso significa que **IJK ya sabe leer MPEG-TS con HEVC directamente**. No necesita
+que nadie se lo convierta antes.
+
+Usar Modo fluido en Android sería hacer el trabajo dos veces: FFmpeg convierte el
+vídeo, y luego IJK —que es FFmpeg— lo vuelve a leer. Dos procesos donde uno sobra.
+
+**Conclusión práctica:** que no uses el Modo fluido en Android no es una carencia,
+**es lo correcto**. El Modo fluido es una solución para las LG viejas, y ahí sí
+tiene todo el sentido.
+
+1. **Medir cuánto tarda el índice en llegar al punto pedido** (punto 9) — unas
+   líneas de registro, no cambia comportamiento. Es lo que confirma la causa del
+   salto lento.
+2. **La caché de carátulas en webOS** (punto 1) — se nota enseguida, no toca nada
+   protegido.
+3. **Precargar al descansar el foco** (punto 5) — la función ya existe; solo cambia
+   desde dónde se llama. Es la que más se nota al elegir un título.
+4. **Guardar el índice por título** (punto 9, mejora 1) — hace que la segunda vez
+   el salto sea inmediato.
+5. **El verificador** (punto 2) — barato, y es lo que permite tocar el resto con red.
+6. **El parseo en worker** (punto 3) — más trabajo, pero es donde está el medio
+   segundo de bloqueo.
+7. **El diagnóstico general** (punto 4) — cuando quieras dejar de depurar a ciegas.
+
+Notas:
+
+- **Los saltos de ±10 s ya están resueltos** (punto 6): no hay nada que hacer.
+- **El Modo fluido no es tu caso** (puntos 8 y 10): en Android IJK ya lee MPEG-TS
+  con HEVC, así que no usarlo es lo correcto. El punto 8 vale para las LG.
+- Las cuatro primeras no necesitan autorización, salvo tocar `proxy.js`, que está
+  nombrado en `AGENTS.md`.
