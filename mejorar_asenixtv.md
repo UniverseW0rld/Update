@@ -1,3 +1,14 @@
+
+
+
+
+
+https://github.com/markbn15/XTVR
+https://github.com/Jeremy200045/XuperTV-webOS-Desktop
+
+https://github.com/XUPERLISTS/xuperlist-data/tree/data
+https://github.com/wiwyzho001-jpg/WiwyXuper-Mobile/tree/main/releases/43553
+
 **La respuesta corta:** sí, pero no todo se puede copiar. La diferencia de fondo es que en `youtube` controlas el reproductor y el servidor es YouTube; en `asenix-tv` el reproductor es de otros y el servidor es un portal que no colabora. Lo que **sí** se traslada son las técnicas de rendimiento y disciplina, que no dependen de eso.
 
 ## 1. La caché de carátulas solo existe en Android
