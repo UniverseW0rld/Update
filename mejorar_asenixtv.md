@@ -144,77 +144,141 @@ Si se pierde, es otra ida y vuelta por cada reproducción, y resolverla es barat
 
 ---
 
-## 6. Los saltos de ±10 s: que aguanten pulsar varias veces
+## 6. Los saltos de ±10 s: esto YA lo tienes hecho
 
-**Cómo está hoy** (función `li(e)` en `app.js`, línea 12308): cada pulsación
-**salta de inmediato**.
+**Corrección importante.** Al revisar el código a fondo resulta que **ya aplicas
+la técnica de `youtube`**, y además con una espera más generosa.
+
+La función que salta es `li(e)` (línea 12308), pero no actúa sola: hay un
+acumulador. En la línea 15119:
 
 ```js
-var a = xe.currentTime || 0,
-  i = Math.max(0, Math.min(t, a + e));
-try {
-  xe.currentTime = i;   // ← salto inmediato, en cada pulsación
-} catch (e) {}
+Er && clearTimeout(Er),
+(Er = setTimeout(Rr, 800)),
 ```
 
-Y se llama desde cuatro sitios con valores fijos: `li(10)`, `li(-10)`, `li(15)` y
-`li(-15)`.
+`Er` es el temporizador y `Rr()` el que ejecuta el salto de verdad. Cada pulsación
+**reinicia la cuenta**, así que cinco pulsaciones seguidas son **un** salto, no
+cinco. Es exactamente lo que hace `youtube` en `player/jump-keys.ts`.
 
-**El problema:** si pulsas cinco veces seguidas para avanzar 50 segundos, pides
-**cinco saltos**. Cada uno hace que el reproductor tire su búfer, pida datos
-nuevos y vuelva a arrancar el descodificador. Los cuatro primeros son trabajo
-tirado, porque ya no vas a ver esa posición. Y en una tele de 1 GB con el vídeo
-pasando por el proxy local, eso se nota: imagen congelada, o que el salto se queda
-a medias.
+Y hay un comentario tuyo que lo dice explícitamente, en `seekBarClick`:
 
-**Cómo lo resuelve `youtube`** (`player/jump-keys.ts`). Su comentario:
+> *`li()` espera 800 ms (`Er`) para juntar pulsaciones seguidas de las flechas; un
+> clic es un único destino, así que se aplica ya.*
 
-> *Las pulsaciones sueltas suman 10 s cada una; manteniendo la tecla, como en el
-> reproductor de YouTube, salta más lejos cuanto más se mantiene... **el
-> reproductor lo ejecuta de una vez**, y el de una tecla mantenida cuando sus
-> repeticiones paran.*
+Incluso está resuelto el caso fino: un clic con el puntero del Magic Remote **no**
+espera los 800 ms, porque es un destino único y no hay nada que acumular.
 
-O sea: **acumula y salta una sola vez**. Cinco pulsaciones son *un* salto de 50
-segundos, no cinco de 10. Es lo mismo que hace el reproductor de YouTube, y es la
-razón de que allí los saltos se sientan instantáneos.
+**Entonces, ¿se puede mejorar algo?** Solo un ajuste, y es discutible:
 
-### La mejora
+- `youtube` usa una espera **más corta**. Con 800 ms, si pulsas una sola vez,
+  esperas 0,8 s a que el vídeo se mueva. Bajarlo a 400–500 ms haría más ágil la
+  pulsación suelta, sin perder la acumulación cuando pulsas rápido.
 
-Que `li()` **no salte en el momento**, sino que sume el desplazamiento y lo
-ejecute cuando dejas de pulsar:
+Pero cuidado: puede que elegieras 800 ms **a propósito**, porque reiniciar el
+relay de FFmpeg es caro y conviene no hacerlo de más. Si es así, déjalo.
 
-1. Acumular lo pedido en una variable (`pendingSeek += e`).
-2. Mostrar en la barra la posición **a la que vas a ir**, de inmediato. Esto es
-   importante: la respuesta visual no se retrasa, solo el salto real.
-3. Reiniciar un temporizador corto en cada pulsación (**unos 300–400 ms**).
-4. Cuando el temporizador se cumple, hacer **un solo** `currentTime = ...`.
+**No hace falta tocar nada aquí.** Lo dejo documentado porque lo pregunté y
+conviene que quede escrito que ya está resuelto.
 
-Lo que gana el espectador: la barra responde igual de rápido que ahora, pero el
-vídeo solo se reposiciona una vez.
+---
 
-### Dos avisos importantes
+## 7. Saltar a un punto lejano de la barra (casi al final)
 
-**1. En TV en vivo no se toca nada.** Esto es intocable y está en `AGENTS.md`
-sección 7.3: en `X.playerMode === "live"` **jamás se altera `currentTime`**,
-porque *«destruye la sincronización del demuxer nativo de Starfish y dispara
-`MEDIA_ERR_DECODE` (err=3), congelando la imagen»*.
+Esto es lo que preguntaste, y es **un problema distinto** al de pulsar ±10 s
+varias veces. Aquí sí hay margen.
 
-La función `li()` actual ya distingue el caso live (pone un `liveGuardUntil`), así
-que la acumulación debería aplicarse **solo a VOD**, dejando el camino de live
-exactamente como está.
+### Lo que ya tienes
 
-**2. Es zona protegida.** `AGENTS.md` sección 1 nombra «seek» entre las rutas de
-`app.js` que no se tocan sin decir **«modificar reproducción»**. Así que esta
-mejora necesita tu autorización explícita, a diferencia de las otras.
+Hay un **modo de arrastre** (scrubbing) bien pensado, en las funciones `Fr()`,
+`Br()` y `Ur()`:
 
-### Por qué merece la pena aun así
+- `Fr()` entra en modo arrastre y marca la barra con `is-scrubbing`.
+- `Br(e)` mueve el marcador con las flechas, y el paso **se adapta a la duración
+  del vídeo**: `Math.max(60, Math.min(300, Math.round(0.05 * t)))`. O sea, un 5 %
+  de la duración, entre 60 y 300 segundos. En una película de 2 horas son 300 s
+  por pulsación.
+- `Ur()` confirma y salta una sola vez.
+- `seekBarClick()` permite pulsar directamente un punto con el Magic Remote
+  (autorizado el 2026-11-17).
 
-Es la mejora que más se nota en el uso diario, y el cambio es pequeño y
-localizado: una variable, un temporizador y mover una línea. No cambia cómo se
-resuelve el vídeo ni cómo se conecta al portal.
+Eso significa que **llegar al final de la barra ya es rápido**: con pasos de 300
+segundos, cruzar una película entera son unas 24 pulsaciones, y el salto real es
+uno solo.
 
-Y el riesgo está acotado: si algo sale mal, se nota al primer salto que pruebes.
-No es de esos fallos que aparecen tres días después.
+### Dónde está el problema de verdad
+
+No está en *elegir* el punto, está en **lo que pasa después de confirmarlo**. Y el
+motivo está en tus propios comentarios del código:
+
+- En Modo fluido, saltar **reinicia FFmpeg**. El comentario de `zr()` lo explica:
+  al reiniciar el relay hay que tener cuidado de no mandar `/media/abort`, porque
+  *«esa petición es asíncrona y podía llegar después de que el relay hubiera
+  arrancado el nuevo ffmpeg, matándolo. Esto causaba que al adelantar el vídeo
+  volviera al principio o se quedara cargando»*.
+- En Modo fluido el `<video>` **reinicia su tiempo a 0**, y hay que compensar con
+  `Cr` para que la barra no muestre la posición vieja.
+
+O sea: el salto a un punto lejano no es «mover un puntero», es **rearrancar toda
+la tubería de vídeo desde esa posición**.
+
+### Qué se puede copiar de `youtube`
+
+`youtube` tiene dos cosas que ayudan aquí, y la segunda es la que de verdad
+importa.
+
+**a) Mostrar el destino de inmediato** — ya lo haces. Tu comentario en `Ur()`:
+*«Muestra de inmediato el destino elegido»*. Bien.
+
+**b) Pedir solo el trozo que hace falta.** Esto es lo diferente. En `youtube`, el
+reproductor habla DASH: el vídeo está partido en trozos indexados, así que para ir
+al minuto 100 **pide por rango de bytes solo el trozo que contiene ese punto**. No
+descarga nada de en medio y no reinicia nada.
+
+Y resulta que **ya tienes la pieza para eso**: `ts-indexer.js` en el servicio.
+Lee los paquetes MPEG-TS y construye un índice de segmentos con sus marcas de
+tiempo (`ptsAt`). El `README.md` lo describe como *«índice de segmentos para
+seek»*, y `proxy.js` lo crea en la línea 351.
+
+**La pregunta que habría que responder antes de tocar nada:** cuando saltas al
+minuto 100, ¿el proxy usa ese índice para empezar a servir desde el byte correcto,
+o FFmpeg tiene que recorrer el archivo hasta allí?
+
+Si es lo segundo, ahí está el tiempo de espera, y aprovechar mejor el índice sería
+la mejora. Si ya lo usa, entonces el límite es FFmpeg arrancando, y lo único que
+queda es lo de abajo.
+
+### Lo que yo haría primero (sin tocar la reproducción)
+
+**Medir antes de cambiar.** Es lo que tu propio proyecto hace en todos los casos
+difíciles: la secuencia HLS defectuosa se arregló **después** de medirla
+(`66498 → 66455 → 66502...`).
+
+Aquí haría lo mismo: registrar cuánto tarda un salto lejano, separado en tramos
+—confirmar, `resolve`, arrancar FFmpeg, primer fotograma—. Con eso sabes si el
+tiempo se va en el relay, en el portal o en el índice. Sin eso, cualquier cambio
+es a ciegas.
+
+Y encaja con la mejora 4 (diagnóstico): esa pantalla es el sitio natural para
+mostrarlo.
+
+### Dos cosas que NO haría
+
+**No precargar posiciones mientras arrastras.** Suena bien, pero en Modo fluido
+significaría arrancar FFmpeg para posiciones que el espectador va a descartar, en
+una tele de 1 GB. Es justo lo contrario de lo que conviene.
+
+**No tocar el VOD normal si el problema es solo del Modo fluido.** Convendría
+comprobar primero si el salto lejano es lento en los dos modos o solo en Fluido.
+Si es solo en Fluido, el problema es el reinicio de FFmpeg, y el camino Normal no
+hay que tocarlo.
+
+### Aviso
+
+Todo esto es **zona protegida**: `AGENTS.md` sección 1 nombra «seek» y
+`restartCurrentPlayback` entre las rutas de `app.js` que no se tocan sin decir
+**«modificar reproducción»**. La parte de medir no toca nada; los cambios sí
+necesitarían tu autorización.
 
 ---
 
@@ -223,11 +287,11 @@ No es de esos fallos que aparecen tres días después.
 1. **La caché de carátulas en webOS** — se nota enseguida, no toca nada protegido.
 2. **Precargar al descansar el foco** — la función ya existe; solo cambia desde
    dónde se llama. Es la que más se nota al elegir un título.
-3. **Acumular los saltos de ±10 s** — cambio pequeño y muy visible, pero **toca
-   zona protegida**: necesita que digas «modificar reproducción».
+3. **Medir el salto lejano por tramos** — no cambia nada, solo dice dónde se va el
+   tiempo. Es el paso previo para arreglarlo con criterio.
 4. **El verificador** — barato, y es lo que permite tocar el resto con red.
 5. **El parseo en worker** — más trabajo, pero es donde está el medio segundo de bloqueo.
 6. **El diagnóstico general** — cuando quieras dejar de depurar a ciegas.
 
-Las dos primeras no necesitan autorización y se pueden hacer ya. La tercera es la
-que más agradecerías usando la app, pero empieza por pedírtela.
+Las tres primeras no necesitan autorización y se pueden hacer ya. Los saltos de
+±10 s (punto 6) **ya están resueltos**: no hay nada que hacer ahí.
