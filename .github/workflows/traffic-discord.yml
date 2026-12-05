@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           api() {
-            curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            curl -sS --fail-with-body -H "Authorization: Bearer $GH_TOKEN" \
                  -H "Accept: application/vnd.github+json" \
                  "https://api.github.com/repos/$REPO/traffic/$1"
           }
@@ -38,4 +38,4 @@ jobs:
                 "$REPO" "$FECHA" "$v" "$c" "$v14" "$r")
 
           jq -n --arg content "$msg" '{username:"GitHub Traffic", content:$content}' \
-            | curl -sf -H "Content-Type: application/json" -d @- "$WEBHOOK"
+            | curl -sS --fail-with-body -H "Content-Type: application/json" -d @- "$WEBHOOK"
