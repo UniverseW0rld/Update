@@ -1,589 +1,667 @@
-# Respondiendo dudas — proyecto `youtube`
+# Respondiendo dudas — proyecto `asenix-tv-WebOs-Android`
 
-Por qué la app va rápida, y cómo gestiona memoria, vídeo y transmisión.
+Qué es, cómo funciona y por qué está hecho así. Mismo formato que
+[`respondiendo_dudas.md`](respondiendo_dudas.md), el del proyecto `youtube`.
 
-Las preguntas van **en el orden en que las vives tú**: abres la app, navegas,
-eliges un vídeo, lo ves, saltas dentro de él, y al final transmites desde el
-móvil. La última sección es la memoria, que es lo que pasa después de un buen
-rato de uso.
+Las preguntas van **en el orden en que las vives tú**: abres la app, navegas por
+el catálogo, eliges algo, lo ves, usas la TV en vivo, y al final transmites.
 
-Todo sale de leer el código del proyecto (`C:\Users\ALVARO\Documents\GitHub\youtube`)
-y los comentarios de medición que ya lleva dentro. **No se midió nada en la box**;
-los números citados son los que el propio código anota.
+Todo sale de leer el código del proyecto
+(`C:\Users\ALVARO\Documents\GitHub\asenix-tv-WebOs-Android`) y sus documentos
+internos, sobre todo `AGENTS.md` y `README.md`. **No se midió nada en la box**;
+los números y las fechas citadas son los que el propio proyecto anota.
+
+> **Aviso importante antes de empezar.** Este proyecto es un cliente para un
+> portal de terceros (XuperTV / Magis). El `README.md` dice explícitamente que
+> «DRM, geobloqueo y control parental del portal» están **fuera de alcance, no se
+> elude nada**, y el `THIRD_PARTY.md` aclara que los recursos gráficos vienen del
+> APK original y **sus derechos siguen siendo de sus autores**. Lo que sigue
+> explica cómo está construido, no cómo saltarse nada.
 
 **Índice**
 
 *Qué es el proyecto*
 
 - [0. ¿Qué es esto, en una frase?](#0-qué-es-esto-en-una-frase)
-- [A. ¿Cómo puede ser la misma app en una LG y en una Android TV?](#a-cómo-puede-ser-la-misma-app-en-una-lg-y-en-una-android-tv)
-- [B. ¿Por qué el código compila a ES5, que es tan viejo?](#b-por-qué-el-código-compila-a-es5-que-es-tan-viejo)
+- [A. ¿Cómo puede ser la misma app en una LG y en Android?](#a-cómo-puede-ser-la-misma-app-en-una-lg-y-en-android)
+- [B. ¿Por qué hay un servidor Node dentro de la app?](#b-por-qué-hay-un-servidor-node-dentro-de-la-app)
+- [C. ¿Por qué el servicio está escrito en ES5 tan estricto?](#c-por-qué-el-servicio-está-escrito-en-es5-tan-estricto)
 
 *Por qué va rápido (en el orden en que lo vives)*
 
-1. [Abres la app: ¿por qué arranca rápido?](#1-abres-la-app-por-qué-arranca-rápido)
-2. [Navegas: ¿por qué las páginas cargan rápido?](#2-navegas-por-qué-las-páginas-cargan-rápido)
-3. [Eliges un vídeo: ¿empieza rápido por la tarjeta de vídeo?](#3-eliges-un-vídeo-empieza-rápido-por-la-tarjeta-de-vídeo)
-4. [Lo ves en pantalla completa: ¿va fluido porque usa el vídeo de Android?](#4-lo-ves-en-pantalla-completa-va-fluido-porque-usa-el-vídeo-de-android)
-5. [Saltas en la línea de tiempo: ¿cómo van tan rápido?](#5-saltas-en-la-línea-de-tiempo-cómo-van-tan-rápido)
-6. [Transmites desde el móvil: ¿DIAL, DLNA o Cast?](#6-transmites-desde-el-móvil-dial-dlna-o-cast)
-7. [Después de muchos vídeos: ¿ocupa memoria? ¿limpia caché?](#7-después-de-muchos-vídeos-ocupa-memoria-limpia-caché)
+1. [Abres la app: ¿por qué pinta al instante?](#1-abres-la-app-por-qué-pinta-al-instante)
+2. [Navegas el catálogo: ¿por qué las carátulas cargan rápido?](#2-navegas-el-catálogo-por-qué-las-carátulas-cargan-rápido)
+3. [Eliges una película: ¿qué pasa al darle a reproducir?](#3-eliges-una-película-qué-pasa-al-darle-a-reproducir)
+4. [Lo ves en pantalla completa: ¿por qué va fluido en Android?](#4-lo-ves-en-pantalla-completa-por-qué-va-fluido-en-android)
+5. [¿Qué es el «Modo fluido» y cuándo hace falta?](#5-qué-es-el-modo-fluido-y-cuándo-hace-falta)
+6. [TV en vivo: ¿por qué se congelaba y cómo se arregló?](#6-tv-en-vivo-por-qué-se-congelaba-y-cómo-se-arregló)
+7. [Transmites a otra tele: ¿qué tecnología usa?](#7-transmites-a-otra-tele-qué-tecnología-usa)
+8. [Después de mucho uso: ¿ocupa memoria?](#8-después-de-mucho-uso-ocupa-memoria)
 
-*Qué tiene la app que el YouTube normal no tiene*
+*Red y bloqueos*
 
-- [C. ¿Cómo se salta la publicidad y los patrocinios?](#c-cómo-se-salta-la-publicidad-y-los-patrocinios)
-- [D. ¿Qué son DeArrow y Return YouTube Dislike?](#d-qué-son-dearrow-y-return-youtube-dislike)
-- [E. ¿Qué hacen los filtros?](#e-qué-hacen-los-filtros)
-- [F. ¿Puedo cambiarle el aspecto?](#f-puedo-cambiarle-el-aspecto)
-- [G. ¿Qué es la pantalla Cleaner?](#g-qué-es-la-pantalla-cleaner)
-
-*Cómo habla con YouTube*
-
-- [H. ¿Cómo consigue el vídeo sin usar la web de YouTube?](#h-cómo-consigue-el-vídeo-sin-usar-la-web-de-youtube)
-- [I. ¿Qué es eso de SABR que sale en los tiempos de carga?](#i-qué-es-eso-de-sabr-que-sale-en-los-tiempos-de-carga)
-- [J. ¿Cómo funciona iniciar sesión, y es seguro?](#j-cómo-funciona-iniciar-sesión-y-es-seguro)
-- [K. ¿Qué datos míos salen del aparato?](#k-qué-datos-míos-salen-del-aparato)
+- [D. ¿Por qué hay DNS-over-HTTPS en una app de TV?](#d-por-qué-hay-dns-over-https-en-una-app-de-tv)
+- [E. ¿Qué es el camuflaje SNI?](#e-qué-es-el-camuflaje-sni)
+- [F. ¿Qué son las «semillas»?](#f-qué-son-las-semillas)
+- [G. ¿Qué datos míos salen del aparato?](#g-qué-datos-míos-salen-del-aparato)
 
 *Mantenimiento*
 
-- [L. ¿Cómo sé qué falló si la app da un problema?](#l-cómo-sé-qué-falló-si-la-app-da-un-problema)
-- [M. ¿Cómo se compila y se instala?](#m-cómo-se-compila-y-se-instala)
+- [H. ¿Por qué hay tantas «zonas protegidas» en AGENTS.md?](#h-por-qué-hay-tantas-zonas-protegidas-en-agentsmd)
+- [I. ¿Cómo sé qué falló si algo va mal?](#i-cómo-sé-qué-falló-si-algo-va-mal)
+- [J. ¿Cómo se compila e instala?](#j-cómo-se-compila-e-instala)
+- [K. ¿En qué se parece y en qué se diferencia del proyecto `youtube`?](#k-en-qué-se-parece-y-en-qué-se-diferencia-del-proyecto-youtube)
 
 ---
 
 ## 0. ¿Qué es esto, en una frase?
 
-Un cliente de YouTube propio para televisores, escrito desde cero, que genera
-**dos instaladores desde el mismo código**: un `.ipk` para televisores LG (webOS)
-y un `.apk` para Android TV y Google TV.
+Un cliente para televisores del portal **XuperTV**: catálogo de películas y
+series, más TV en vivo, con interfaz propia en HTML/CSS/JS y **un servicio Node
+que corre dentro del propio aparato**.
 
-No es la app de YouTube modificada ni un navegador apuntando a youtube.com. Es
-una aplicación propia que habla directamente con los servidores de YouTube y
-dibuja su propia interfaz.
+Funciona en dos sitios:
 
-Lo que tiene de más que la app oficial: salta patrocinios, quita el clickbait de
-los títulos, filtra lo que no quieres ver, te deja cambiarle el aspecto, y
-recupera los dislikes.
+- **Televisores LG (webOS)**, de la versión 1.x a la 6.x y posteriores, como
+  `.ipk`. Id del paquete: `com.webosflux.xuptertv.fidelity`.
+- **Android TV / Google TV / TV box**, como `.apk` (`com.asenix.tv`).
 
----
-
-## A. ¿Cómo puede ser la misma app en una LG y en una Android TV?
-
-Porque la interfaz es una página web, y lo que cambia es solo el envoltorio.
-
-Todo el código de la app (`main.ts` y las carpetas `api/`, `player/`, `ui/`,
-`views/`, `core/`) es TypeScript que no sabe en qué aparato está. Lo único que
-sabe es a quién preguntarle las cosas del aparato, y eso vive en un solo archivo:
-`core/platform.ts`.
-
-Ahí dentro hay dos caminos:
-
-- **En una LG**, habla con webOS a través de `PalmSystem` y de los servicios Luna
-  (`core/luna.ts`).
-- **En Android**, la app Java mete un objeto en la página llamado
-  `window.BolliAndroid`, y la página le pide por ahí lo que necesita del sistema.
-
-Así que la misma línea de código funciona en las dos, y cada plataforma solo
-añade lo suyo. El reproductor nativo de Android es el mejor ejemplo: si el
-envoltorio lo trae, se usa; si no, la app cae al `<video>` del navegador sin
-enterarse.
+El objetivo que declara el `README.md` es que **en un LG de 2019 se sienta como
+la app de Android TV**: misma disposición, mismos gráficos, mismo mando.
 
 ---
 
-## B. ¿Por qué el código compila a ES5, que es tan viejo?
+## A. ¿Cómo puede ser la misma app en una LG y en Android?
 
-Por los televisores LG viejos, y está explicado en `COMPILAR.md`.
+Con un truco bastante más radical que el del proyecto `youtube`: **en Android se
+emula el entorno de webOS**.
 
-El motor de webOS 3.x **es Chrome 38**. No entiende clases ni la sintaxis moderna
-de JavaScript. Y hay un detalle curioso: esbuild, que es lo que empaqueta la app,
-**no sabe convertir a un objetivo tan antiguo** (falla con «Transforming class
-syntax to the configured target environment is not supported yet»).
+En webOS la cosa es natural. Hay dos piezas:
 
-Por eso la compilación va en dos pasos, y el orden importa:
+- La **web app** (`webos/fidelity/`): la interfaz, en el navegador de la tele.
+- El **servicio Node** (`webos/services/com.webosflux.xuptertv.fidelity.service/`):
+  habla con el portal, hace de proxy y convierte vídeo. La interfaz le pide cosas
+  por Luna, el bus de mensajes de webOS.
 
-1. **`tsc`** convierte el TypeScript a JavaScript ES5 en `build/es5/`.
-2. **esbuild** junta ese ES5 en un solo archivo y lo minifica.
+En Android no existe nada de eso. Así que el proyecto se lo lleva puesto:
 
-Lo mismo explica otra cosa que si no parece rara: **Chrome 38 no tiene variables
-CSS**, así que cada tema es una hoja de estilos entera en vez de un puñado de
-variables (`ui/theme.ts`). Y la app trae su propio AES en JavaScript puro
-(`api/aes.ts`) porque el Web Crypto de esas teles no lo tiene.
+- **Mete Node entero en el APK**, con `nodejs-mobile`. Son unos 60 MB de
+  `libnode.so` por arquitectura (arm64, armv7, x86_64).
+- **Reutiliza el servicio de webOS sin tocarlo.** El comentario de
+  `android/app/src/main/nodejs-project/main.js` lo dice tal cual: *«El código del
+  servicio (service/) es el mismo de la IPK y no se modifica: aquí solo se adapta
+  el entorno de Android.»*
+- **Falsifica lo que Android no tiene.** Dos ejemplos reales del código:
+  - Android no tiene un `/tmp` donde escribir, así que `main.js` **parchea el
+    módulo `fs` de Node** para que cualquier ruta que empiece por `/tmp/` vaya a
+    la caché de la app. Hay una lista entera de funciones interceptadas
+    (`readFile`, `writeFile`, `mkdir`, `createReadStream`...).
+  - Hay un `node_modules/webos-service/` hecho a mano, que imita el módulo de
+    webOS para que el servicio crea que sigue en una LG.
 
-Pagar ese precio es lo que hace que funcione en una tele de 2015.
-
-## 1. Abres la app: ¿por qué arranca rápido?
-
-Dos razones, las dos de estructura:
-
-- **No hay framework.** Es TypeScript que compila a un único archivo JavaScript
-  ES5 (`app.js`). Sin React, sin Angular, sin Vue. No hay un árbol de componentes
-  que montar antes de pintar nada.
-- **Carga desde `file://`, no desde la red.** La app está dentro del APK. No hay
-  DNS, ni TLS, ni descarga de la interfaz.
-
-Y una tercera que ayuda mientras usas la app: **el diseño es un lienzo fijo de
-1280×720** que se escala al panel. No hay recálculo de diseño responsive cada vez
-que algo cambia.
+Así, el trabajo de hablar con el portal se escribe **una vez** y corre en los dos
+sitios. Lo que cambia es solo el envoltorio y el reproductor.
 
 ---
 
-## 2. Navegas: ¿por qué las páginas cargan rápido?
+## B. ¿Por qué hay un servidor Node dentro de la app?
 
-Esto es lo que más se nota moviéndose por canales, y donde está el truco más
-bonito del proyecto.
+Esta es la decisión central del proyecto, y tiene un motivo muy concreto que está
+en el `README.md`:
 
-**El parseo pesado no bloquea la pantalla.** Una página de canal son de 0,5 a
-1,4 MB de JSON; procesarla bloquea la página entre **0,3 y 0,5 segundos** en la
-tele. `api/off-thread.ts` lo manda a un worker, y hace dos cosas astutas:
+> *El portal **no manda cabeceras CORS** y el cuerpo va cifrado
+> (`hex(base64(3DES-EDE/ECB/PKCS7(JSON)))`), así que el protocolo vive en el
+> servicio Node, **nunca en la página**.*
 
-- **Arranca el worker cuando hace la petición**, no cuando llega la respuesta.
-  Así ya está listo y esperando cuando los datos entran.
-- **Devuelve el resultado como JSON en vez de como objeto**, porque leer JSON es
-  unos **160 ms más rápido** que el clonado estructurado.
+Traducido: una página web **no puede** hablar con ese portal. El navegador se lo
+prohíbe por CORS, y además las peticiones van cifradas con 3DES, lo que no es
+cosa de hacer en la página.
 
-**Las páginas visitadas ya están en disco.** `api/page-store.ts` las guarda en
-IndexedDB. En la tele, abrirla tarda unos 125 ms la primera vez, y luego **leer
-una página son unos 12 ms**. Volver a un canal es instantáneo.
+La solución es poner un intermediario dentro del propio aparato. El servicio hace
+cuatro trabajos:
 
----
+- **`magis.js`** (93 KB): habla con el portal. Cifra y descifra las peticiones de
+  catálogo, búsqueda, detalle, canales en vivo y resolución de URLs.
+- **`proxy.js`** (35 KB): un proxy en `127.0.0.1` por el que pasa el vídeo y los
+  subtítulos. Esto es lo que permite añadir cabeceras que el reproductor de la
+  tele no sabe mandar.
+- **`ffmpeg-relay.js`** (22 KB) más el **binario de FFmpeg** (31 MB): convierte
+  vídeo al vuelo, cuando el descodificador de la tele no se lleva bien con el
+  formato original.
+- **`dnsx.js`** (12 KB): resuelve nombres por DNS-over-HTTPS, para sortear el DNS
+  envenenado de la operadora (sección D).
 
-## 3. Eliges un vídeo: ¿empieza rápido por la tarjeta de vídeo?
-
-**No, eso es otra cosa.** La tarjeta de vídeo descodifica, pero no hace que
-*empiece* antes. Que arranque rápido viene de dos trucos que no tienen nada que
-ver con el hardware:
-
-- **Lo carga antes de que lo pidas.** En `player/own-player.ts` hay un tipo de
-  carga llamado `ahead`, para «un vídeo que ya descansó en su casilla». Es decir:
-  **si dejas el cursor quieto sobre un vídeo, empieza a cargarlo antes de que
-  pulses OK.** Por eso ese caso tiene un presupuesto de arranque de solo
-  **600 ms**, frente a los 1300 de un vídeo normal o los 5000 de uno por SABR.
-  Cuando pulsas OK, ya estaba medio cargado. También precarga el siguiente vídeo
-  antes de que acabe el actual.
-- **Pide los datos en una sola petición.** `api/onesie.ts` es el mecanismo que
-  usa la app de YouTube para TV: manda la petición del reproductor **cifrada
-  dentro de un solo POST** a `/initplayback` y recibe la respuesta del reproductor
-  de vuelta. Una ida y vuelta en lugar de varias.
-
-Lo de la barra de carga también está pensado para eso: en
-`player/own-player.ts:226` la barra se llena de forma suavizada para estar «al
-90 % cuando el vídeo toca», o sea, calibrada para que la espera se sienta corta.
+Por eso el `README.md` puede decir: **«Dependencias en el TV: ninguna»**. Todo
+viaja dentro del instalador, FFmpeg incluido.
 
 ---
 
-## 4. Lo ves en pantalla completa: ¿va fluido porque usa el vídeo de Android?
+## C. ¿Por qué el servicio está escrito en ES5 tan estricto?
 
-Sí, eso es exactamente. Y el propio código lo explica en `android/native.ts:1-7`:
+Por los LG viejos, y el motivo está documentado con el mensaje de error exacto en
+`AGENTS.md` sección 5.
 
-> *el `<video>` de la WebView lo dibuja la GPU dentro de la imagen de la página:
-> 4K y 60 fps dan tirones en la mayoría de teles.*
+webOS 3.x usa **Node 0.12 con V8 3.28**. En modo estricto, ese motor **rechaza
+cualquier función declarada dentro de un bloque**:
 
-Lo que hace en vez de eso: el vídeo se reproduce en el **reproductor propio de
-Android (Media3)**, en **una capa aparte debajo de la página**, y la página se
-vuelve transparente justo en el hueco donde va la imagen. Es el mismo truco que
-usa la app oficial.
+    SyntaxError: In strict mode code, functions can only be declared at top level
+    or immediately within another function.
 
-La diferencia está en que el vídeo nunca pasa por la página. En una WebView, cada
-fotograma tiene que acabar metido dentro del dibujo de la página; en una capa
-propia, el descodificador escribe directo a la pantalla.
+Y aquí está lo importante: **una sola de esas funciones hace que el servicio
+entero no cargue**. La app entonces muestra «ping no respondió en 25 segundos (el
+servicio no arrancó)». En las teles nuevas funciona, así que el fallo aparece
+*solo* en webOS 1, 2 y 3 — de los peores de encontrar.
 
-Y sí, es descodificación por **hardware**: en `MainActivity.java:645-660`
-consulta `MediaCodecList` para ver qué descodificadores trae el chip, con un
-parámetro `hardwareOnly`, y el comentario dice «AV1 solo por hardware».
+Por eso la regla, que se ve por todo el código del servicio:
 
-Un detalle importante: **la app es la misma en los dos casos**. `native.js`
-comprueba si el envoltorio de Android trae el reproductor; si no está, el vídeo
-cae en el `<video>` de la WebView. Funciona, pero ahí sí notarías los tirones en
-4K.
+```js
+/* correcto */
+var doRequest = function (ipList, ipIndex) { ... };
 
----
+/* incorrecto dentro de if/try/for/catch/switch */
+function doRequest(ipList, ipIndex) { ... }
+```
 
-## 5. Saltas en la línea de tiempo: ¿cómo van tan rápido?
+Y además el servicio no puede usar nada moderno: ni `const`, ni `let`, ni
+`class`, ni funciones flecha, ni plantillas de texto, ni `Promise`, ni `Set`, ni
+`Map`, ni `.includes`, ni `.startsWith`, ni `for...of`.
 
-Aquí hay dos cosas distintas, y conviene separarlas.
-
-**Lo que hace que *parezca* instantáneo** (`player/jump-keys.ts`): al pulsar
-flecha, **no salta de inmediato**. Suma los saltos: cada pulsación añade 10
-segundos, y si mantienes la tecla salta cada vez más lejos. **El salto real solo
-se ejecuta cuando dejas de pulsar.** Así, pulsar diez veces es *un* salto de 100
-segundos, no diez saltos seguidos. Es lo mismo que hace el reproductor de
-YouTube.
-
-**Lo que hace que el salto real sea rápido:** el reproductor habla DASH
-(`player/dash.ts`, 93 KB). El vídeo está partido en trozos indexados, así que
-para ir al minuto 40 pide por rango de bytes solo el trozo que contiene ese
-punto. No descarga nada de en medio.
-
-Y hay otro detalle, que enlaza con la última sección: cuando saltas, **recorta el
-búfer** (`player/pipeline.ts:389`) en vez de tirar la tubería entera. Si la
-tirara, serían 950 ms de bloqueo en cada salto.
+Hay dos verificadores para que nadie lo rompa sin darse cuenta:
+`scratch/verify_agents_rule.js` y `npx acorn@8 --ecma5`.
 
 ---
 
-## 6. Transmites desde el móvil: ¿DIAL, DLNA o Cast?
+# Por qué va rápido
 
-**DIAL y el Lounge de YouTube. Ni DLNA ni Google Cast.** Son dos piezas con dos
-trabajos distintos:
+## 1. Abres la app: ¿por qué pinta al instante?
 
-**DIAL** (`android/app/src/main/java/com/bolli/youtube/DialServer.java`) solo
-sirve para *encontrar y abrir*. Es un servidor pequeño en la box que responde al
-descubrimiento del móvil, hace que la app aparezca en la lista de transmitir,
-abre la app y le pasa el código de emparejamiento. Es lo que escribe
-`<friendlyName>` con el nombre del aparato.
+Porque **no espera al portal para dibujar la primera pantalla**.
 
-**El Lounge** (`api/lounge.ts`, 22 KB, y `cast.ts`, 27 KB) es el que hace el
-trabajo de verdad. Es el mismo protocolo que usa el «Reproducir en la TV» de
-YouTube: la tele se registra como una «pantalla» en los servidores de YouTube y
-el móvil se une a ella. La lista del móvil se convierte en la cola del
-reproductor, y el móvil controla reproducir, pausa, saltos, volumen, subtítulos y
-hasta las flechas del mando.
+En `webos/fidelity/data/` hay una copia del catálogo guardada en el propio
+paquete: `portal.js` (496 KB), `secciones.js` (334 KB) y `destacados.js`
+(283 KB). La app pinta con eso de inmediato, y **después** refresca con lo que
+diga el portal.
 
-**Por qué va rápido:** porque **el vídeo nunca pasa por el móvil**. El móvil solo
-manda el id del vídeo. La tele lo descarga directamente de YouTube con su propio
-reproductor, a su calidad y con su descodificador por hardware. Eso es lo
-contrario de DLNA, donde el móvil sirve el archivo, y también distinto de Cast
-reflejando pantalla.
+Lo dice el `README.md`: *«La página pinta al instante con `data/portal.js` y
+luego refresca desde el servicio.»*
 
-Dos detalles que están en el código, por si sirven:
+Lo que **siempre** va en vivo, porque no se puede cachear: la búsqueda, el
+detalle de un título y la resolución de la URL de reproducción.
 
-- El canal de vuelta usa **BrowserChannel** de Google: una conexión que queda
-  abierta por la que llegan los comandos del móvil en streaming, sin preguntar
-  cada rato. Por eso la pausa desde el móvil es inmediata.
-- **El móvil cuenta el tiempo él solo.** La tele solo le avisa cuando cambia el
-  vídeo o su estado. Mucho menos tráfico.
+Hay una contrapartida honesta: esas copias se generan con
+`tools/build-secciones.cjs` y `tools/build-destacados.cjs`, así que **envejecen**.
+Si el portal cambia su catálogo, la primera pantalla muestra lo viejo hasta que
+llega el refresco.
 
 ---
 
-## 7. Después de muchos vídeos: ¿ocupa memoria? ¿limpia caché?
+## 2. Navegas el catálogo: ¿por qué las carátulas cargan rápido?
 
-No se acumula, pero no es porque «limpie» nada: es que **reutiliza las mismas
-piezas** en vez de crear unas nuevas cada vez.
+Por una caché de imágenes en disco escrita a mano para Android
+(`ImageCache.java`). El comentario explica el problema que resuelve:
 
-- **La tubería de vídeo se recicla.** `player/pipeline.ts` mantiene un solo
-  `MediaSource` con su búfer de vídeo y su búfer de audio, y lo pasa de un vídeo
-  al siguiente. El comentario del archivo dice por qué: destruirla bloquea la app
-  unos **950 ms** en la tele con VP9 (unos 270 ms con H.264). Así que no la
-  destruye, la vacía y la vuelve a llenar.
-- **Los búferes se recortan solos.** En `player/pipeline.ts:389` hay un
-  `remove()` que borra lo ya visto del búfer. No guarda el vídeo entero en
-  memoria, solo una ventana alrededor de donde vas.
-- **Las páginas no se guardan en memoria, se guardan en disco.**
-  `api/page-store.ts` usa IndexedDB, no RAM. Cada página pesa entre 280 y 410 KB.
-  Guarda un número limitado y tira las viejas.
-- **El worker se apaga cuando no se usa.** `api/off-thread.ts` arranca el worker
-  cuando hay una petición y **lo termina tras un rato sin usarse, justamente para
-  liberar su memoria**.
+> *Sin esto cada apertura de la app volvía a descargar todos los pósteres: la
+> interfaz web guarda listas en localStorage pero **ninguna imagen**.*
 
-Lo de limpiar caché es otra cosa aparte: es la pantalla **Cleaner**
-(`views/cleaner.ts`, con su parte Java en
-`android/app/src/main/java/com/bolli/youtube/MainActivity.java:899`). Eso lo
-lanzas tú a mano y borra la caché de **otras** apps de la box, con root. No se
-ejecuta al ver un vídeo.
+Dos detalles bien pensados:
+
+- **La clave es solo la ruta de la imagen, no la URL completa.** La misma
+  carátula se sirve desde varios servidores y en http o https; si ya se bajó por
+  uno, los demás intentos la encuentran y no la vuelven a descargar.
+- **No se consulta en bucle.** El comentario avisa de por qué: *«sondear el
+  puente desde JS por cada póster visible hunde el rendimiento en esta clase de
+  equipos»*. Se pregunta una sola vez por imagen, cuando termina de cargar.
+
+Para el catálogo, los rieles horizontales (`.catalog-rail`) son zona protegida en
+`AGENTS.md`, con un detalle de uso: al llegar al último elemento con la flecha
+derecha, **vuelve al primero** en vez de bloquearse. Navegación en bucle, como
+Netflix.
 
 ---
 
-# Qué tiene la app que el YouTube normal no tiene
+## 3. Eliges una película: ¿qué pasa al darle a reproducir?
 
-## C. ¿Cómo se salta la publicidad y los patrocinios?
+La cadena es esta:
 
-Son **dos cosas distintas**, y conviene no confundirlas.
+1. La interfaz le pide al servicio que resuelva el título.
+2. `magis.js` pregunta al portal y recibe algo como
+   `{base}/vod/{mediaId}_media.{ts|mp4}`.
+3. Antes de abrir la conexión, **se resuelve la IP por DoH** (sección D).
+4. El vídeo **no se le da directo al reproductor**: pasa por el proxy local
+   (`proxy.js`), que es quien añade las cabeceras que el portal exige y mantiene
+   el camuflaje de red.
+5. El reproductor pide el vídeo a `127.0.0.1`.
 
-**Los anuncios de YouTube** no se saltan: simplemente no llegan. La app pide el
-vídeo como lo pide la app de YouTube para TV y se queda con las pistas de vídeo y
-audio. No carga el reproductor de YouTube, así que no hay dónde meter un anuncio.
-En los directos sí aparecen pausas publicitarias, y el código las trata aparte
-(`api/sabr.ts` habla de pedirle al servidor los segmentos propios del directo en
-vez del anuncio).
-
-**Los patrocinios dentro del vídeo** (el «esto va de nuestro patrocinador», la
-intro, el «suscríbete») sí se saltan, y eso es **SponsorBlock**
-(`api/sponsorblock.ts`). Son trozos que marcan los propios espectadores. En
-Ajustes eliges qué categorías saltar.
-
-Lo bonito es **cómo lo pregunta sin delatar qué estás viendo**: no manda el id
-del vídeo. Manda **los primeros 4 dígitos hexadecimales del SHA-256 del id**, y
-el servidor le devuelve *todos* los vídeos que empiezan por ese trozo. La app
-busca el suyo en la lista. Así el servicio nunca sabe qué estás viendo.
-
-Si no hay respuesta o no hay trozos marcados, el vídeo se reproduce tal cual.
+Ese paso por el proxy es lo que hace posible casi todo lo demás: subtítulos,
+cambio de audio, camuflaje SNI y los reintentos cuando una conexión falla.
 
 ---
 
-## D. ¿Qué son DeArrow y Return YouTube Dislike?
+## 4. Lo ves en pantalla completa: ¿por qué va fluido en Android?
 
-Dos servicios de la comunidad que la app usa para arreglar cosas que YouTube
-quitó o empeoró.
+Porque en Android **no usa el `<video>` del navegador**: usa un reproductor
+nativo propio (`NativePlayer.java`, 60 KB) sobre un `SurfaceView`, igual que el
+proyecto `youtube`.
 
-**DeArrow** (`api/dearrow.ts`) cambia **títulos y miniaturas con clickbait** por
-los que proponen y votan sus usuarios. Tiene dos modos: el clásico, que cambia
-todo lo que tenga propuesta, y el «casual», que respeta los títulos que sus
-usuarios votaron como correctos. Para las miniaturas puede usar un fotograma
-propuesto, o uno al azar si no hay ninguno.
+Pero aquí hay algo que el otro proyecto no tiene: **dos motores, con cambio
+automático**. El comentario del archivo lo explica:
 
-Dos detalles de cómo está hecho, que explican que no se note:
+> *Motor principal: **IJKPlayer** (ffmpeg + MediaCodec por hardware)... es el que
+> va fluido en estos TV box. Si IJK no carga o falla antes de pintar el primer
+> fotograma, la misma carga sigue con **ExoPlayer** sin que [el espectador lo
+> note].*
 
-- **Guarda las respuestas unos días en el aparato**, así que las páginas que se
-  dibujan al arrancar ya salen con los títulos corregidos de entrada.
-- **Un «no hay nada propuesto» solo lo cree medio día.** Pasado eso lo vuelve a
-  preguntar, pero **por detrás**: la página no espera, y lo muestra la próxima vez
-  que se dibuje.
+O sea: intenta primero con IJK, que es FFmpeg con descodificación por hardware y
+aguanta mejor los formatos raros del portal. Si en **10 segundos** no ha pintado
+el primer fotograma (`IJK_RENDER_TIMEOUT_MS`), se pasa a ExoPlayer (Media3) sin
+cortar.
 
-Si DeArrow falla o no tiene nada, se queda el título y la miniatura de YouTube.
-
-**Return YouTube Dislike** (`api/dislikes.ts`) recupera el número de dislikes, que
-YouTube ya no muestra. No es el número real: es una **estimación** a partir de los
-usuarios de la extensión y de los recuentos archivados antes de que YouTube los
-escondiera. Se pide al abrir un vídeo y se guarda un rato, porque su API no admite
-más de 100 peticiones por minuto. De paso trae los likes, que se usan en la ficha
-de las listas.
+Eso es una diferencia de fondo con el proyecto `youtube`: ahí los formatos son
+los de YouTube, siempre los mismos. Aquí llega lo que haya en el portal, y hace
+falta un plan B.
 
 ---
 
-## E. ¿Qué hacen los filtros?
+## 5. ¿Qué es el «Modo fluido» y cuándo hace falta?
 
-Ajustes › Filtros (`api/filters.ts`). Esconden cosas que no quieres ver:
+Es la respuesta a un problema muy concreto de los LG, explicado en el
+`README.md`:
 
-- **Por tipo de tarjeta**, y distinto en cada pantalla: directos, estrenos, ya
-  vistos, mixes, listas, solo para miembros.
-- **Por duración**: esconder lo más corto o lo más largo de X.
-- **Canales enteros**, por nombre.
-- **Palabras clave** en títulos, nombres de canal y nombres de las filas del
-  inicio.
-- **Filas enteras del inicio**, por tipo o por nombre.
+> *Algunos VOD del portal llegan en **MPEG-TS con HEVC** y el reproductor de
+> webOS 4 los entrecorta.*
 
-Lo interesante es **dónde** se aplican: justo donde se dibujan las filas. Eso
-tiene dos consecuencias que se notan al usarlo:
+Lo que hace el Modo fluido: arranca un **FFmpeg local** que copia los flujos sin
+recodificar (`-c copy`, así que no gasta CPU en comprimir) a un **MP4 fragmentado**
+con la etiqueta `hvc1`, y lo sirve en `http://127.0.0.1:8787/s/<token>.mp4`.
 
-- **Cambiar un filtro no pide nada a YouTube.** Es instantáneo.
-- **También filtra las filas que estaban guardadas** del uso anterior.
+El resultado: el descodificador de la tele recibe un formato que entiende bien.
 
-Y hay un atajo de «filtros sí/no» que los apaga todos para esa sesión, sin
-guardar el cambio. Para cuando quieres ver algo que normalmente escondes.
+Cuatro detalles de cómo está pensado:
 
-Un detalle del código, por si te lo preguntas: los canales se esconden **por
-nombre, no por id**, porque una tarjeta de vídeo no trae el id del canal, solo su
-nombre.
+- **Se elige por título, no de forma global.** Una película no hereda el ajuste de
+  otra; una serie sí lo conserva entre episodios. Por defecto está en Normal.
+- **El cambio de audio pasa por el relay** (`&a=<índice>`), porque el reproductor
+  nativo no deja cambiar de pista en caliente.
+- **Nunca debe quedar en pantalla negra.** Si el vídeo no llega a estado
+  reproducible en **15 segundos**, un vigilante (`relayStartWatch`) vuelve a
+  Normal **una sola vez por título**, y avisa al espectador.
+- **En todas las versiones de webOS entrega fMP4**, no MPEG-TS. Esto se decidió el
+  2026-11-06, y el motivo está escrito: *«el pipeline nativo de webOS 1/2/3 no
+  demuxa de forma fiable el MPEG-TS crudo y dejaba la pantalla en negro»*. El
+  relay mantiene el soporte de `.ts` por compatibilidad, pero la app ya no lo
+  pide.
 
----
-
-## F. ¿Puedo cambiarle el aspecto?
-
-Mucho más de lo que esperarías. Es de las partes más grandes del proyecto:
-`views/settings.ts` son 135 KB y `views/colour-page.ts` otros 44 KB.
-
-Un tema (`ui/theme.ts`) son tres cosas a la vez:
-
-- **Una hoja de estilos**: colores, tipografías, cómo se ve el foco.
-- **Las medidas**: los tamaños con los que se colocan las cosas, con los que se
-  desplaza la pantalla y con los que se piden las miniaturas.
-- **Las disposiciones**: qué forma tienen las pantallas. Y aquí hay un detalle
-  que está bien pensado: **lo que tú elijas en Ajustes manda sobre lo que pida el
-  tema.**
-
-Encima de eso hay: modo claro, colores a tu gusto, tamaños de letra
-(`views/text-size-page.ts`), iconos (`views/icon-page.ts`), logos propios
-(`ui/custom-logos.ts`) y poder **guardar tu combinación** como un look propio.
-
-Trae unas 13 tipografías (Inter, Atkinson Hyperlegible, Bricolage Grotesque,
-Barlow Condensed, VT323 y más), todas con licencia libre, incluidas en el APK.
+Hay un detalle de empaquetado que da guerra y está avisado en dos sitios: **el
+binario de FFmpeg tiene que conservar el permiso de ejecución** (`chmod 755`)
+dentro del instalador, porque *«el empaquetador de Windows puede perderlo»*. Para
+eso está `tools/fix_ipk_modes.py`.
 
 ---
 
-## G. ¿Qué es la pantalla Cleaner?
+## 6. TV en vivo: ¿por qué se congelaba y cómo se arregló?
 
-Un limpiador de espacio para la TV box, que no tiene nada que ver con ver vídeos
-(`views/cleaner.ts`, 46 KB, con su parte Java en `MainActivity.java`).
+Esta es la mejor historia de depuración del proyecto, y está documentada con
+mediciones en `AGENTS.md` sección 7.4.
 
-Hace dos cosas:
+**El síntoma:** la imagen se congelaba, se adelantaba y luego **retrocedía un
+segundo**.
 
-- **Lista las apps instaladas** con su tamaño, agrupadas por lo que pasa si las
-  quitas. Eso es lo que está escrito en `app_tv_box.md`: las 94 apps de tu box
-  p291, separadas en «no quitar nunca», «tuyas», «se pueden quitar» y «del
-  fabricante».
-- **Borra caché**, con root si la box lo tiene (la p291 sí). Caché de otras apps,
-  informes de fallos, archivos huérfanos.
+**La causa:** la CDN del portal está replicada en varios servidores, y cada uno
+devuelve un número de secuencia distinto en el manifiesto HLS. La medición real
+que está anotada:
 
-Y hay dos cosas que **no toca a propósito**, con el motivo escrito en el código:
+```
+66498 → 66455 (-43) → 66502 (+47) → 66507 → 66463 (-44) → 66511 (+48)
+```
 
-- **`/data/dalvik-cache`** (unos 170 MB): es código ya compilado. Borrarlo hace
-  que la box tarde muchísimo en arrancar.
-- **`/data/local/tmp`** (unos 155 MB): herramientas que pusiste a mano
-  (`frida-server`, `node`, `busybox`).
+El reproductor de webOS interpreta esos saltos hacia atrás como que alguien ha
+cambiado de posición, y se atraganta.
 
----
+Lo comprobaron también en canales normales: `ON DIRECTV HD` retrocedió **5 veces
+en 60 segundos**, con **cero huecos de segmentos** — o sea, no faltaba vídeo, solo
+estaba mal numerado. `DAZN 1 HD`, 2 veces en 75 segundos. Y los canales curados
+como ESPN **no oscilan nunca**, lo que confirma que el defecto es de la réplica
+del portal, no de la tele.
 
-# Cómo habla con YouTube
+**El arreglo** (`rewriteHlsManifest` en `proxy.js`): el proxy **renumera la
+secuencia él mismo**, de forma que siempre avance. Lleva una tabla de qué número
+le dio a cada segmento; uno ya visto conserva el suyo, uno nuevo suma +1. Así la
+tele nunca ve un salto atrás.
 
-## H. ¿Cómo consigue el vídeo sin usar la web de YouTube?
+Para los canales 24/7 añade dos cosas más: entrega solo los últimos segmentos
+(ventana corta y estable) y arranca 15 segundos antes del borde en vivo
+(`#EXT-X-START:TIME-OFFSET=-15`).
 
-Se presenta como la app de YouTube para televisores y usa sus mismas peticiones
-internas (`api/youtube.ts`, lo que se llama *innertube*). Pide la información del
-vídeo y recibe la lista de pistas de vídeo y audio por separado, cada una en
-varias calidades.
+**Y lo que está prohibido hacer**, que es igual de interesante: en TV en vivo
+**jamás se toca `currentTime` ni se fuerzan saltos**. El motivo está escrito:
+hacerlo *«destruye la sincronización del demuxer nativo de Starfish y dispara
+`MEDIA_ERR_DECODE` (err=3), congelando la imagen»*. Está explícitamente prohibido
+«arreglar» el problema de la secuencia con saltos o reinicios: hay que arreglarlo
+en el manifiesto.
 
-A partir de ahí el reproductor es todo suyo: `player/dash.ts` (93 KB) parte las
-peticiones por rangos de bytes, `player/ladder.ts` y `player/auto-quality.ts`
-deciden la calidad según cómo vaya la red, y `player/pipeline.ts` le da los trozos
-al descodificador.
-
-También trae un motor aparte para los **vídeos protegidos** contra copia
-(`player/drm-engine.ts`, 41 KB), los que YouTube solo manda en ese formato. Esos
-se reproducen con el sistema de claves que traiga el aparato.
-
-Ahí hay un detalle que el código documenta con fecha, y que explica una espera
-que si no parecería un fallo: en la mayoría de esos vídeos **el servidor deja la
-conexión abierta sin mandar nada durante unos 3 segundos** tras la respuesta del
-reproductor. La app corta y vuelve a pedir, igual que hace la app de YouTube. Si
-tras varios intentos no llega nada, ofrece el reproductor de YouTube.
+Lo que el VOD **no** sufre: los manifiestos con `#EXT-X-ENDLIST` no se tocan.
 
 ---
 
-## I. ¿Qué es eso de SABR que sale en los tiempos de carga?
+## 7. Transmites a otra tele: ¿qué tecnología usa?
 
-Es la forma nueva en la que YouTube sirve el vídeo, y por eso tiene un presupuesto
-de arranque mucho más largo (5000 ms frente a 1300). Está en `api/sabr.ts` y
-`api/sabr-stream.ts`.
+Aquí la diferencia con el proyecto `youtube` es grande: **este manda el vídeo de
+verdad**, y soporta tres sistemas distintos.
 
-En resumen: en vez de darte una dirección de la que descargar los trozos, **el
-servidor decide qué trozos te manda**. La app le envía una petición en formato
-protocol buffers diciéndole qué tiene ya en el búfer, y el servidor le contesta
-con lo que toca. Es más trabajo para el cliente, y por eso tarda más en arrancar.
+| Sistema | Archivo | Qué es |
+| --- | --- | --- |
+| **DLNA / UPnP** | `DlnaCaster.java` (45 KB) | Televisores y equipos que anuncian AVTransport |
+| **Google Cast** | `GoogleCastSender.java` | Chromecast |
+| **AirRecied / My Multimedia** | `AirReceivers.java` | Apps que convierten una tele o box en receptor |
 
-Para los directos usa lo mismo (`player/live-sabr.ts`): la petición apunta a un
-punto del tiempo propio del directo, y **si un trozo aún no existe, el servidor lo
-espera** en vez de dar error.
+**Cómo encuentra los aparatos:** manda un SSDP M-SEARCH a `239.255.255.250:1900`
+y lee la descripción de quien contesta (nombre y dirección de control). Busca
+DLNA y Chromecast **a la vez**. Para AirRecied usa mDNS, con el nombre
+`_mymultimedia._tcp`.
+
+**Cómo manda el vídeo:** con SOAP, `SetAVTransportURI` y luego `Play`.
+
+Y aquí está el problema interesante que tuvo que resolver, en el comentario de
+`DlnaCaster.java`:
+
+> *El vídeo sale del proxy local (`http://127.0.0.1:PUERTO/...`), **que el TV no
+> ve**. Para esos enlaces se abre un puente TCP en la IP WiFi del teléfono que
+> reenvía al proxy, y **SOLO acepta conexiones del televisor elegido**.*
+
+O sea: el vídeo vive en `127.0.0.1`, que para la otra tele significa «ella misma».
+Así que la app abre un puente en su IP de la red WiFi y reenvía. Y lo limita al
+aparato elegido, que es lo correcto: si no, cualquiera en la red podría engancharse.
+
+Hay un segundo camino más eficiente: si el receptor acepta cabeceras, recibe el
+enlace original con los datos que el portal exige y **lo descarga él solo**. Así
+el móvil o la box no tiene que reenviar nada, y se puede adelantar desde el propio
+receptor.
+
+**La comparación con `youtube`:** ahí el móvil solo manda el id del vídeo y la
+tele lo descarga de YouTube (DIAL + Lounge). Aquí el contenido no es público, así
+que hay que reenviarlo o pasar las cabeceras. Más trabajo, y más dependiente de la
+red.
 
 ---
 
-## J. ¿Cómo funciona iniciar sesión, y es seguro?
+## 8. Después de mucho uso: ¿ocupa memoria?
 
-Es el mismo mecanismo de la app de YouTube para TV: el **flujo OAuth de
-dispositivo** (`api/signin.ts`, `views/signin.ts`). La tele pide un código, tú lo
-pones en `yt.be/activate` desde el móvil o el ordenador, y la tele va preguntando
-a Google hasta que lo aceptas.
+Es la pregunta donde este proyecto tiene **más presión** que el de `youtube`, por
+una razón que el propio `AGENTS.md` repite: las teles objetivo tienen **1 GB de
+RAM**.
 
-**La contraseña nunca se escribe en la tele.** Para eso está el código QR, para no
-tener que teclear la dirección con el mando.
+Lo que hace a su favor:
 
-Un detalle: la cuenta se guarda **en el mismo sitio donde la guarda la app de
-YouTube para TV**, así que si tienes YouTube AdFree instalado, comparte la sesión.
+- **Las carátulas van a disco, no a memoria** (`ImageCache.java`).
+- **FFmpeg copia, no recodifica** (`-c copy`), así que no construye fotogramas en
+  memoria.
+- **La ventana de los canales 24/7 es corta**: solo los últimos segmentos, no todo
+  el historial.
 
-Las cuentas (`api/accounts.ts`) se listan como en el «¿Quién está viendo?» de
-YouTube, con las cuentas de Google y sus cuentas de marca. Lo que guarda en el
-aparato son el nombre, la foto y el alias para que salgan al instante, y el
-comentario del archivo lo dice explícitamente: **«no credentials»**, sin
-credenciales.
+Y un caso muy concreto de arranque, en `AGENTS.md` sección 4, que explica un
+retraso que parecía un fallo: en teles de 1 GB, arrancar en frío **más copiar los
+31 MB de FFmpeg a `/tmp`** puede retrasar la primera respuesta del servicio más de
+**25 segundos**, y la app lo interpretaba como «el servicio no arrancó». La
+solución fue diferir la autocomprobación de FFmpeg con un `setTimeout(..., 4000)`,
+para que el servicio responda primero y haga sus cosas después.
+
+Una diferencia honesta con `youtube`: ahí hay un trabajo fino de reciclar la
+tubería de vídeo y recortar búferes. Aquí el reproductor es de otros (IJK,
+ExoPlayer, el nativo de webOS), así que esa gestión no está en este código.
 
 ---
 
-## K. ¿Qué datos míos salen del aparato?
+# Red y bloqueos
 
-Esto está pensado con cuidado en varios sitios del código, así que vale la pena
-juntarlo:
+## D. ¿Por qué hay DNS-over-HTTPS en una app de TV?
 
-- **SponsorBlock** no sabe qué ves: pregunta por un trozo del hash, no por el id
-  del vídeo (sección C).
-- **La comprobación de versiones** manda solo la versión de la app, la versión de
-  webOS o Android, y cuántos días hace que preguntó. El propio texto de Ajustes lo
-  dice: «nada sobre ti ni sobre tu tele».
-- **La página de problemas** limpia cada línea antes de guardarla
-  (`core/problems.ts`): no guarda tokens, cookies, códigos de sesión, correos,
-  direcciones, ids de cuenta o de lista, ni lo que buscaste. El motivo está
-  escrito: la gente **fotografía esa pantalla y la publica**.
-- **Onesie** (`api/onesie.ts`) manda la petición **cifrada** dentro del POST.
+Porque en varios países las operadoras bloquean el portal **envenenando el DNS**.
+El `README.md` lo explica muy claro:
+
+> *El televisor pregunta por el dominio del portal/CDN y recibe una dirección
+> muerta, así que el vídeo falla aunque los servidores estén funcionando. **No es
+> una VPN ni un bloqueo de puerto, es la respuesta DNS.**
+
+`AGENTS.md` nombra los casos concretos: Chile, Cable Éxito, Claro, Movistar. La
+técnica que describe es que el operador **secuestra el puerto UDP 53** e inyecta
+respuestas falsas.
+
+La respuesta del proyecto es `dnsx.js`, un resolutor DNS-over-HTTPS, con una regla
+tajante: **ninguna conexión al CDN abre un socket sin tener antes la IP resuelta
+por DoH** (`resolveHostIp`). Nunca se toca el resolutor del televisor ni el puerto
+53 del operador.
+
+Y un detalle de diseño que vale la pena: el pool de resolutores tiene que mantener
+**varios proveedores independientes, de nubes y continentes distintos** (Cloudflare,
+Google, AdGuard, AliDNS, DNS.SB, NextDNS). El motivo escrito: que un bloqueo por
+IP en el puerto 443 no anule toda la resolución de golpe.
+
+---
+
+## E. ¿Qué es el camuflaje SNI?
+
+El segundo nivel de defensa, para cuando el bloqueo no es por DNS sino por
+inspección de paquetes (DPI).
+
+Cuando se abre una conexión HTTPS, el nombre del servidor viaja **en claro** en un
+campo llamado SNI, antes de que empiece el cifrado. Un operador puede leerlo y
+cortar la conexión por ese nombre.
+
+Lo que hace `proxy.js`:
+
+1. **Primero, conexión transparente**: usa el protocolo original del CDN y **el
+   nombre real** en el SNI. Si la red no bloquea nada, esto es lo que se usa
+   siempre.
+2. **Si falla por bloqueo** (reset TCP, timeout, o un 403/451) y el CDN es
+   CacheFly, **reintenta una vez** poniendo `cachefly.net` como nombre. Es un
+   nombre genérico de esa red, que el operador no suele tener en su lista.
+
+Hay un tercer reintento, por un motivo distinto y bastante curioso: **la pila TLS
+de webOS 1/2/3 es demasiado vieja** para algunos servidores. Así que si HTTPS
+falla por eso, reintenta en HTTP; y si HTTP falla por DPI, reintenta en HTTPS.
+
+El código insiste en que **el camuflaje es solo un respaldo**. No es el camino
+normal.
+
+---
+
+## F. ¿Qué son las «semillas»?
+
+Sesiones anónimas para entrar al portal cuando devuelve un error de bloqueo
+regional (`portal100024`). Están en `magis.js`.
+
+Cómo funciona el rescate:
+
+- Hay un **pool** de semillas, cacheado en `/tmp/xuper-seeds.json`.
+- Se **filtran por fecha de caducidad** (`exp`).
+- Si el portal responde `aaa100027` o `aaa100028` para una, **se marca como
+  muerta**.
+- Ante un `portal100024`, **se reintenta con otra**.
+
+`AGENTS.md` prohíbe expresamente simplificar esto a una sola semilla al azar: *«en
+países bloqueados es la única salida y varias semillas del pool pueden estar
+caducadas»*.
+
+Y aclara qué son, que es importante: **«son sesiones prestadas del plugin de
+referencia; no son credenciales de usuario»**. No hay cuentas de nadie aquí.
+
+Hay herramientas para mantenerlas al día: `tools/mint-seeds.js`,
+`tools/push-seeds.js`, `ACTUALIZAR-SEMILLAS.bat` y hasta una tarea programada
+(`tools/instalar-tarea-semillas.bat`).
+
+---
+
+## G. ¿Qué datos míos salen del aparato?
+
+- **Al portal** va una sesión anónima de dispositivo. El `THIRD_PARTY.md` dice que
+  el repositorio **no incluye credenciales**, y que la app *«consulta el portal en
+  tiempo de ejecución con una sesión anónima»*.
+- **A los resolutores DoH** va el nombre del dominio que se consulta. Eso es
+  inevitable: es lo que se les pregunta.
+- **El diagnóstico de TV en vivo** registra tiempo, buffer, estado y errores
+  **sin mostrar URL, token ni cabeceras** (está en el `README.md`).
+- **`dnsx.js` no guarda en disco** enlaces de reproducción ni credenciales.
+- **La cuenta de Ajustes es local.** El `README.md` la llama «cuenta local».
+
+Una diferencia con `youtube`: ahí había una sección entera de privacidad bien
+pensada (el hash parcial de SponsorBlock, la limpieza de la pantalla de problemas).
+Aquí la privacidad está más en «no se guarda nada sensible» que en técnicas
+específicas.
 
 ---
 
 # Mantenimiento
 
-## L. ¿Cómo sé qué falló si la app da un problema?
+## H. ¿Por qué hay tantas «zonas protegidas» en AGENTS.md?
 
-Hay una pantalla para eso: **Ajustes › Acerca de › Últimos problemas**
-(`core/problems.ts`, `views/problems-page.ts`).
+Porque son las partes que **costaron mucho de hacer funcionar y se rompen con
+facilidad** si alguien las «simplifica» sin conocer el porqué.
 
-El razonamiento del código es muy práctico: **la app no escribe nada en la consola
-del navegador, porque nadie va a abrir una consola en la tele de su casa.** Así
-que lo que falla se apunta en una pantalla que se puede fotografiar.
+El documento marca cuatro zonas que no se tocan sin permiso explícito, cada una
+con su frase de autorización: `"modificar reproducción"`, `"modificar Modo
+Fluido"`, `"modificar TV en vivo"`, `"modificar favoritos de TV"`, `"modificar
+carrusel"`.
 
-Tres detalles bien pensados:
+Y lo que lo hace útil de verdad: **cada regla trae el porqué, con la fecha y a
+veces la medición**. Un par de ejemplos que ya salieron arriba:
 
-- **Solo corre cuando algo falla.** Mientras todo va bien, no se ejecuta nada, no
-  se guarda nada y no se pregunta nada. No cuesta rendimiento.
-- **Los errores sobreviven al reinicio**, así que lo que rompió la app se puede
-  leer después de volver a abrirla.
-- **Se guardan por tele, no por cuenta.** Cambiar de cuenta no esconde un fallo.
+- No forzar saltos en vivo → porque dispara `MEDIA_ERR_DECODE` en el demuxer de
+  Starfish.
+- No declarar funciones dentro de bloques → porque V8 3.28 no carga el servicio.
+- No poner `"public": true` en `services.json` → porque `ls-hubd` en webOS 4+
+  bloquea las llamadas con «Denied method call for category /». Incluso cita los
+  commits donde pasó: `e30aa9e` y `4bb57f9`.
+
+Eso es lo que distingue un documento de reglas útil de una lista de prohibiciones:
+cualquiera que lo lea entiende **qué se rompe** si lo desobedece.
+
+También hay un protocolo de 17 comprobaciones antes de entregar un cambio
+(sección 3), con un verificador automático:
+`node scratch/verify_agents_rule.js`.
 
 ---
 
-## M. ¿Cómo se compila y se instala?
+## I. ¿Cómo sé qué falló si algo va mal?
 
-Lo normal es **doble clic en `compilar-all.bat`**: sube la versión, compila las
-dos plataformas y abre `dist/`.
+Hay varias capas, y bastante pensadas para quien no es técnico:
 
-Por partes:
+- **Ajustes → Diagnóstico → Ver TV en vivo**: tiempo, buffer, estado del
+  reproductor y errores del proxy. Sin URL ni tokens, para poder compartir la
+  pantalla.
+- **La línea `HLS:`** muestra segmentos originales y entregados, y las secuencias
+  original y entregada (`segs=6/4 ms=66498/66500`). Sirve para ver de un vistazo
+  si la renumeración de la sección 6 está activa.
+- **El servicio responde a `ping` aunque esté roto.** Esto está muy bien pensado:
+  `index.js` carga sus módulos con `try/catch`, así que si uno falla, el servicio
+  **igual contesta** e informa de qué módulo y con qué mensaje (`loadErrors`), más
+  la versión real de Node de la tele. Sale en Diagnóstico → «Servicio XuperTV».
+  Sin eso, el único síntoma sería el inútil «ping no respondió en 25 segundos».
+- **`DIAGNOSTICO-TV.bat`** para diagnosticar desde el PC.
+- El instalador comprueba, después de instalar, que el servicio existe y responde;
+  si no, **dice que desenchufes la tele 30 segundos**.
 
-```bash
-npm install            # solo la primera vez
-npm run doctor         # dice qué falta y cómo instalarlo
-npm run build:all      # las dos plataformas
-npm run build:webos    # solo el .ipk
-npm run build:android  # solo el .apk
-npm run clean          # borra build/ y dist/
-```
+---
 
-Instalar:
+## J. ¿Cómo se compila e instala?
 
-```bash
-# LG (la tele en modo desarrollador)
-npx ares-install "dist/com.bolli.youtube-<version>_all.ipk" -d TV
+Hay un `.bat` para cada caso:
 
-# Android TV, Google TV, móvil
-adb install -r "dist/bolli-youtube-<version>-debug.apk"
-```
+| Archivo | Para qué |
+| --- | --- |
+| `compilar-all.bat` | Todo |
+| `compilar-webOsLG.bat` | Solo el `.ipk` de LG |
+| `compilar-Android.bat` | Solo el `.apk` |
+| `compilar-tvBox.bat` | Para la TV box |
+| `antes_deCompilar.bat` | Comprobaciones previas |
+| `INSTALAR-XUPERTV.bat` | Instalar en la tele, sin terminal |
 
-Hace falta **Node 20+** para todo, y para el APK además el SDK de Android y un
-**JDK 17 o posterior**. `npm run doctor` comprueba todo eso y dice qué falta.
+**Instalar en una LG** es la parte con más trabajo invisible. Doble clic, la IP de
+la tele y la clave del modo desarrollador. No hace falta Node ni `ares-cli`: usa
+el cliente SSH que ya trae Windows.
 
-Más detalle en `COMPILAR.md`.
+Y resuelve solo una lista de problemas que son, literalmente, la causa habitual de
+que esto falle:
+
+- **El puerto es el 9922**, no el 22. Prueba los dos.
+- **Criptografía antigua**: webOS 4 lleva OpenSSH 6.1, que solo ofrece `ssh-rsa`
+  con SHA-1, y el OpenSSH 9 de Windows lo rechaza por defecto. El instalador lo
+  reactiva **solo para esa conexión**.
+- **El usuario cambia según el firmware**: `prisoner` en la mayoría, `prisioner`
+  (con i) en algunas. Prueba los dos y recuerda el que funcionó.
+- **KEY SERVER**: si la tele lo tiene activado no acepta la clave como contraseña.
+  Entonces el instalador descarga la clave privada cifrada de
+  `http://IP:9991/webos_rsa`, la descifra y entra con `ssh -i`. **La clave se borra
+  al terminar.**
+- Si no sabes la IP, escribes `B` y **la busca en tu red**.
+
+Reglas de publicación (`AGENTS.md` sección 6), que son tus propias reglas de
+trabajo: al subir versión hay que actualizar `version.json` (con el sha256 del
+IPK), `currentVer` en `app.js` y `appinfo.json`. Y **primero se entrega el IPK para
+probar**; la release en GitHub no se crea hasta que tú lo confirmes.
+
+Guía visual sin internet: [`docs/instalar/index.html`](../asenix-tv-WebOs-Android/docs/instalar/index.html).
+
+---
+
+## K. ¿En qué se parece y en qué se diferencia del proyecto `youtube`?
+
+Los dos son clientes de TV tuyos, para webOS y Android, con interfaz web y
+reproductor nativo en Android. Pero la forma de resolver los problemas es muy
+distinta, porque los problemas son distintos.
+
+| | `youtube` | `asenix-tv` |
+| --- | --- | --- |
+| **Lenguaje** | TypeScript, un solo bundle | JavaScript (ES5 en el servicio) |
+| **Dónde vive la lógica** | Toda en la página | **Partida**: página + servicio Node |
+| **Por qué** | YouTube se puede consultar desde la página | El portal no manda CORS y va cifrado |
+| **Tamaño del núcleo** | `main.ts` 130 KB | `app.js` 635 KB |
+| **Reproductor propio** | Sí, DASH y DRM escritos a mano | No: usa IJK, ExoPlayer o el nativo |
+| **Convierte vídeo** | No | **Sí**: FFmpeg dentro del paquete (31 MB) |
+| **Transmitir** | DIAL + Lounge (solo manda el id) | DLNA, Cast y AirRecied (**manda el vídeo**) |
+| **Problema de red** | Ninguno especial | DoH, camuflaje SNI, semillas |
+| **Android** | App Java con WebView | App Java **+ Node entero dentro** (60 MB) |
+| **Catálogo inicial** | Se pide a YouTube | Copia guardada en el paquete (~1,1 MB) |
+
+Dónde está el mérito de cada uno, visto desde el código:
+
+- **`youtube`** destaca en el **rendimiento del reproductor**: reciclar la tubería
+  para no perder 950 ms, recortar búferes, precargar al dejar el cursor quieto,
+  mandar el parseo a un worker. Es trabajo de afinar.
+- **`asenix-tv`** destaca en **hacer que algo funcione donde no debería**: un Node
+  completo metido en un APK con el `fs` parcheado, DNS por HTTPS para sortear a la
+  operadora, renumerar manifiestos HLS porque la CDN del portal viene mal, ES5
+  estricto para teles de hace diez años. Es trabajo de supervivencia.
 
 ---
 
 ## Resumen
 
-En el mismo orden, para ubicar rápido qué archivo hace qué.
-
 | # | Pregunta | Respuesta corta | Dónde está |
 | --- | --- | --- | --- |
-| 1 | ¿Por qué arranca rápido? | Sin framework, y desde `file://` | `app.js`, `scripts/build-web.mjs` |
-| 2 | ¿Por qué navega rápido? | Parseo en worker, páginas en IndexedDB | `api/off-thread.ts`, `api/page-store.ts` |
-| 3 | ¿Por qué empieza rápido un vídeo? | Precarga al dejar el cursor quieto, y una sola petición | `player/own-player.ts`, `api/onesie.ts` |
-| 4 | ¿Vídeo por hardware? | Sí: Media3 en capa aparte, no el `<video>` de la WebView | `android/native.ts` |
-| 5 | ¿Por qué los saltos van rápidos? | Suma los saltos y ejecuta uno solo, al soltar | `player/jump-keys.ts`, `player/dash.ts` |
-| 6 | ¿Cómo transmite? | DIAL para encontrar, Lounge para controlar | `DialServer.java`, `api/lounge.ts`, `cast.ts` |
-| 7 | ¿Se acumula memoria? | No: recicla la tubería y recorta los búferes | `player/pipeline.ts` |
-
-Y las de qué hace el proyecto:
-
-| # | Pregunta | Respuesta corta | Dónde está |
-| --- | --- | --- | --- |
-| A | ¿Una app para dos teles? | La interfaz es web; solo cambia el envoltorio | `core/platform.ts` |
-| B | ¿Por qué ES5? | webOS 3.x es Chrome 38 | `COMPILAR.md` |
-| C | ¿Publicidad y patrocinios? | Los anuncios no llegan; los patrocinios los marca la gente | `api/sponsorblock.ts` |
-| D | ¿DeArrow y dislikes? | Quita clickbait y recupera el número de dislikes | `api/dearrow.ts`, `api/dislikes.ts` |
-| E | ¿Filtros? | Esconden por tipo, duración, canal o palabra, al dibujar | `api/filters.ts` |
-| F | ¿Cambiar el aspecto? | Temas, colores, tamaños, iconos y logos propios | `ui/theme.ts`, `views/settings.ts` |
-| G | ¿Cleaner? | Lista apps y borra caché de la box, con root | `views/cleaner.ts` |
-| H | ¿Cómo saca el vídeo? | Se presenta como la app de TV y pide las pistas | `api/youtube.ts`, `player/dash.ts` |
-| I | ¿Qué es SABR? | El servidor decide los trozos; por eso arranca más lento | `api/sabr.ts` |
-| J | ¿Iniciar sesión? | Código en el móvil; la contraseña no pasa por la tele | `api/signin.ts` |
-| K | ¿Qué datos salen? | Muy pocos, y el código explica cada caso | `core/problems.ts` |
-| L | ¿Qué falló? | Ajustes › Acerca de › Últimos problemas, para fotografiar | `core/problems.ts` |
-| M | ¿Compilar? | `compilar-all.bat`, o `npm run build:all` | `COMPILAR.md` |
+| A | ¿Una app para LG y Android? | En Android se emula webOS con Node dentro del APK | `nodejs-project/main.js` |
+| B | ¿Por qué un Node dentro? | El portal no manda CORS y va cifrado con 3DES | `magis.js`, `README.md` |
+| C | ¿Por qué ES5 estricto? | webOS 3.x es Node 0.12 / V8 3.28 | `AGENTS.md` §5 |
+| 1 | ¿Por qué pinta al instante? | Trae una copia del catálogo en el paquete | `data/portal.js` |
+| 2 | ¿Carátulas rápidas? | Caché en disco, con la ruta como clave | `ImageCache.java` |
+| 3 | ¿Qué pasa al reproducir? | Resuelve, saca la IP por DoH y pasa por el proxy local | `proxy.js` |
+| 4 | ¿Por qué va fluido? | IJK por hardware, y ExoPlayer de respaldo | `NativePlayer.java` |
+| 5 | ¿Modo fluido? | FFmpeg local convierte MPEG-TS/HEVC a fMP4 | `ffmpeg-relay.js` |
+| 6 | ¿Por qué se congelaba el directo? | La CDN manda secuencias desordenadas; el proxy renumera | `AGENTS.md` §7.4 |
+| 7 | ¿Cómo transmite? | DLNA, Cast y AirRecied, con puente TCP | `DlnaCaster.java` |
+| 8 | ¿Ocupa memoria? | Imágenes a disco, FFmpeg copia sin recodificar | `ImageCache.java` |
+| D | ¿Por qué DoH? | Las operadoras envenenan el DNS del portal | `dnsx.js` |
+| E | ¿Camuflaje SNI? | Nombre real primero; `cachefly.net` solo de respaldo | `proxy.js` |
+| F | ¿Semillas? | Sesiones anónimas con pool, para el bloqueo regional | `magis.js` |
+| G | ¿Qué datos salen? | Sesión anónima; sin credenciales ni URLs guardadas | `THIRD_PARTY.md` |
+| H | ¿Zonas protegidas? | Lo que costó arreglar, con el porqué y la fecha | `AGENTS.md` |
+| I | ¿Qué falló? | Diagnóstico en la app; el servicio responde aun roto | `index.js` |
+| J | ¿Compilar e instalar? | Un `.bat` por plataforma; el instalador resuelve el SSH | `tools/instalar-tv.ps1` |
 
 ---
 
 ## Si quieres números reales
 
-Estos datos son los que el código anota, medidos por quien lo escribió. Para
-medir en tu box hay dos herramientas ya dentro del proyecto: `debug.ts` y
-`core/perf.ts`.
+Los datos de este documento son los que el proyecto anota (las mediciones de
+secuencias HLS, los 15 s del vigilante, los 25 s del arranque en frío). Para medir
+en el aparato están `DIAGNOSTICO-TV.bat` y la pantalla
+**Ajustes → Diagnóstico** de la app.
