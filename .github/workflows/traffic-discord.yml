@@ -1,0 +1,41 @@
+name: Resumen diario de visitas a Discord
+
+on:
+  schedule:
+    - cron: "0 12 * * *"   # todos los días a las 12:00 UTC
+  workflow_dispatch:        # permite ejecutarlo a mano desde la pestaña Actions
+
+jobs:
+  traffic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Leer Traffic y enviar a Discord
+        env:
+          GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          api() {
+            curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+                 -H "Accept: application/vnd.github+json" \
+                 "https://api.github.com/repos/$REPO/traffic/$1"
+          }
+
+          views=$(api views)
+          clones=$(api clones)
+          refs=$(api popular/referrers)
+
+          DAY=$(date -u -d yesterday +%Y-%m-%dT00:00:00Z)
+          FECHA=$(date -u -d yesterday +%d/%m/%Y)
+
+          v=$(jq -r --arg d "$DAY" '([.views[]|select(.timestamp==$d)][0] // {count:0,uniques:0}) | "\(.count) (\(.uniques) únicas)"' <<<"$views")
+          c=$(jq -r --arg d "$DAY" '([.clones[]|select(.timestamp==$d)][0] // {count:0,uniques:0}) | "\(.count) (\(.uniques) únicos)"' <<<"$clones")
+          v14=$(jq -r '"\(.count) (\(.uniques) únicas)"' <<<"$views")
+          r=$(jq -r 'if length==0 then "—" else (.[:3] | map("• \(.referrer): \(.count)") | join("\n")) end' <<<"$refs")
+
+          msg=$(printf '📊 **%s** — %s\n👀 Visitas: %s\n📥 Clones: %s\n📅 Últimos 14 días: %s\n🔗 De dónde llegan (14 días):\n%s' \
+                "$REPO" "$FECHA" "$v" "$c" "$v14" "$r")
+
+          jq -n --arg content "$msg" '{username:"GitHub Traffic", content:$content}' \
+            | curl -sf -H "Content-Type: application/json" -d @- "$WEBHOOK"
