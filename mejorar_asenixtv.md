@@ -598,6 +598,98 @@ vídeo, y luego IJK —que es FFmpeg— lo vuelve a leer. Dos procesos donde uno
 **es lo correcto**. El Modo fluido es una solución para las LG viejas, y ahí sí
 tiene todo el sentido.
 
+---
+
+## 11. Dos fallos encontrados leyendo el repo publicado
+
+> Esto salió de leer la rama `release/v3.1.82` en GitHub
+> (`cristianco7/XUPER-HYDRA-PORT-WEBOS`). Es **lectura de código, no medición**:
+> no he ejecutado nada. Pero las dos líneas están identificadas.
+
+### 11.1 Un error de lectura marca el índice como completo
+
+En `ts-indexer.js`, dentro del callback de lectura:
+
+```js
+if (t) return ((n.complete = !0), void e());
+```
+
+Cuando la lectura falla (`t` es el error), el indexador pone `complete = true`
+y despierta a los que esperan. **Trata un fallo como un final feliz.**
+
+Lo que ve el usuario: `sendVirtualHls` consulta el índice, lo encuentra
+«completo», y emite el manifiesto con `#EXT-X-ENDLIST`. El reproductor entiende
+que la película **termina donde se rompió la lectura**. Si el CDN corta a los 40
+minutos de una película de 1 h 50, la película «dura» 40 minutos y acaba sin
+aviso.
+
+Esto no es lentitud: es **contenido que desaparece**. Y es difícil de notar
+porque no hay error en pantalla — el reproductor hace lo que el manifiesto le
+dice.
+
+Lo que haría distinto: separar los dos casos. Un fallo de lectura debería
+dejar `complete` en `false` y marcar el índice como *roto* en un campo aparte,
+para que `sendVirtualHls` **no** emita `ENDLIST` y pueda reintentar. Con los
+reintentos de semillas que ya tienes, la segunda lectura probablemente funcione.
+
+**Permisos:** `ts-indexer.js` **no está en las zonas protegidas** de
+`AGENTS.md`. Solo aparece en la sección 5, la de ES5. Lo que sí hay que cuidar
+es que `sendVirtualHls` vive en `proxy.js`, y de ese archivo `AGENTS.md`
+protege `rewriteHlsManifest` y `noteHls` — ambas de TV en vivo, no esta.
+
+### 11.2 `TARGETDURATION` fijo frente a `EXTINF` sin techo
+
+En `sendVirtualHls`:
+
+- `HLS_SEGMENT_SECONDS = 10` fija el `#EXT-X-TARGETDURATION`
+- los `#EXTINF` se calculan con los PTS medidos, y **no tienen límite superior**
+
+El indexador cierra un segmento solo si han pasado al menos 5 s *y* encuentra un
+keyframe (NAL 19, 20, 21 de HEVC). Si el vídeo tarda en dar un keyframe, el
+segmento sale de 14 o 20 segundos y queda **por encima del `TARGETDURATION`
+declarado**.
+
+Eso incumple la especificación de HLS. Los reproductores tolerantes lo ignoran;
+los estrictos recalculan el buffer mal y pueden entrecortar. Es candidato a
+explicar tirones que hasta ahora no tienen causa clara.
+
+Lo que haría: calcular el `TARGETDURATION` como el máximo real de los `EXTINF`
+que ya tienes en `n.segments`, redondeado hacia arriba, en vez de darlo por
+fijo. Es una línea y no cambia nada más.
+
+---
+
+## 12. El repo publicado va por detrás de tu copia local
+
+Algo que conviene tener presente, porque afecta a todo lo anterior:
+
+| | `release/v3.1.82` (24-11-2026) | tu copia local |
+|---|---|---|
+| `startOffset` en `ffmpeg-relay.js` | **no existe** | sí |
+| `-seekable 0` | **no existe** | sí (autorizado 02-12-2026) |
+| `-analyzeduration` cuando hay offset | 1000000 fijo | 6000000 |
+
+Las medidas y diagnósticos de este documento valen para **tu copia local**. Si
+alguien reproduce el análisis sobre v3.1.82 verá un `ffmpeg-relay.js` distinto.
+
+Y hay documentación desincronizada, que es trabajo pendiente barato:
+
+- El **README dice `3.0.4`** en las dos ramas; `main` va por `3.1.102`.
+- `appinfo.json` declara **`"resolution": "1280x720"`** mientras el README
+  habla de un lienzo 1920×1080 escalado.
+- `AGENTS.md` numera mal su propio protocolo: dice que la comprobación de
+  `function` dentro de bloques es la **12**, y en la lista es la **11** (la 12 es
+  la de `version.json` y el IPK).
+- `AGENTS.md` cita `analysis/kino-plugin-xuper/src/session.js` y esa carpeta
+  **no está en el repo**, igual que `scratch/verify_agents_rule.js` (punto 3).
+
+Nada de esto rompe nada, pero es lo que hace que alguien que llegue al proyecto
+—o tú mismo en seis meses— siga pistas que no llevan a ningún sitio.
+
+---
+
+## Por dónde empezar
+
 1. **Medir cuánto tarda el índice en llegar al punto pedido** (punto 9) — unas
    líneas de registro, no cambia comportamiento. Es lo que confirma la causa del
    salto lento.
@@ -605,12 +697,19 @@ tiene todo el sentido.
    protegido.
 3. **Precargar al descansar el foco** (punto 5) — la función ya existe; solo cambia
    desde dónde se llama. Es la que más se nota al elegir un título.
-4. **Guardar el índice por título** (punto 9, mejora 1) — hace que la segunda vez
+4. **El `ENDLIST` prematuro** (punto 11.1) — es una línea, y mientras siga ahí
+   un fallo de red corta la película sin avisar. Yo lo pondría incluso antes que
+   la caché.
+5. **El `TARGETDURATION` real** (punto 11.2) — otra línea, candidata a explicar
+   tirones sin causa conocida.
+6. **Guardar el índice por título** (punto 9, mejora 1) — hace que la segunda vez
    el salto sea inmediato.
-5. **El verificador** (punto 2) — barato, y es lo que permite tocar el resto con red.
-6. **El parseo en worker** (punto 3) — más trabajo, pero es donde está el medio
+7. **El verificador** (punto 3) — barato, y es lo que permite tocar el resto con red.
+8. **El parseo en worker** (punto 2) — más trabajo, pero es donde está el medio
    segundo de bloqueo.
-7. **El diagnóstico general** (punto 4) — cuando quieras dejar de depurar a ciegas.
+9. **El diagnóstico general** (punto 4) — cuando quieras dejar de depurar a ciegas.
+10. **La documentación desincronizada** (punto 12) — sin prisa, pero es lo más
+    fácil de todo.
 
 Notas:
 
