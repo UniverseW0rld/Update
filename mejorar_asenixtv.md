@@ -282,6 +282,148 @@ necesitarían tu autorización.
 
 ---
 
+## 8. Por qué saltar a los 50 min es lento aquí e instantáneo en YouTube
+
+Fui a buscar la causa al código y **está documentada por ti mismo, con medición
+incluida**. Esta sección explica el porqué, que es lo que permite decidir qué
+hacer.
+
+### La causa raíz: el formato del vídeo
+
+Es una diferencia de fondo, no de implementación.
+
+**En `youtube`** el vídeo llega en **DASH**: está partido en trozos, y viene con un
+**índice** que dice qué trozo cubre cada tramo de tiempo. Para ir al minuto 50, el
+reproductor mira el índice, ve que ese punto está en el trozo 847, y **pide ese
+trozo por rango de bytes**. Una petición, unos cientos de KB. Nada más se descarga
+y nada se rearranca.
+
+**En `asenix-tv`** el vídeo llega en **MPEG-TS**, que es un formato de los años 90
+pensado para emisión por antena, no para saltar. No tiene índice. El comentario de
+`ffmpeg-relay.js` lo dice sin rodeos:
+
+> *ffmpeg no puede hacer seek en el `.ts` del CDN («could not seek to position») y
+> leía desde el inicio hasta el segundo pedido: **46 s para 132 s** en webOS 3.5,
+> más que el presupuesto de arranque.*
+
+Ahí está la respuesta a tu pregunta. Sin índice, para llegar al segundo 132 había
+que **leer la película desde el principio**: 46 segundos de espera. Para el minuto
+50 sería muchísimo peor.
+
+### Lo que ya hiciste para arreglarlo
+
+No está sin resolver: lo atacaste el 2026-11-17 con «inicio por bytes»
+(`startOffset`, línea 410). La idea:
+
+```js
+var off = Math.floor((len * (start / dur)) / 188) * 188;
+```
+
+Traducido: si la película pesa 2 GB y dura 100 minutos, para ir al minuto 50
+**estima** que el byte de inicio está sobre la mitad del archivo, y arranca FFmpeg
+a leer ahí (`-offset`), alineado a múltiplos de 188, que es el tamaño de paquete
+de MPEG-TS.
+
+Y resolviste un fallo muy sutil que venía de ahí, el 2026-12-02: sin
+`-seekable 0`, FFmpeg *«rebobina la entrada HTTP a su posición 0... y tras unos
+fotogramas del punto pedido servía la película desde el principio con la barra
+marcando el minuto elegido»*.
+
+O sea: ya pasaste de «leer 50 minutos de vídeo» a «empezar cerca del sitio». El
+salto grueso ya está arreglado.
+
+### Lo que queda, y por qué sigue siendo más lento que YouTube
+
+Tres cosas, en orden de peso:
+
+**1. La posición es estimada, no exacta.** `startOffset` reparte el tamaño del
+archivo de forma proporcional al tiempo. Pero el bitrate de una película **no es
+constante**: una escena oscura y quieta pesa mucho menos que una de acción. Así
+que el byte calculado cae *cerca* del minuto 50, no en el minuto 50. FFmpeg tiene
+que leer desde ahí hasta encontrar un punto por donde pueda empezar, y la posición
+real puede quedar descuadrada respecto a lo que marca la barra.
+
+**2. Hay que rearrancar FFmpeg.** En `youtube` el salto no reinicia nada: la
+tubería de vídeo sigue viva y solo se le dan trozos nuevos. Aquí cada salto mata
+el FFmpeg anterior y arranca otro, que tiene que sondear el flujo
+(`-analyzeduration` sube a 6 s cuando hay offset, precisamente por esto).
+
+**3. El sondeo cuesta más lejos del inicio.** Ese `-analyzeduration` de 6 segundos
+contra 2 del arranque normal es tiempo de espera añadido, y está puesto porque hace
+falta.
+
+### La mejora concreta: usar el índice que ya tienes
+
+Aquí está lo interesante, y es lo que no vi aprovechado.
+
+**Ya tienes un indexador real de MPEG-TS**: `ts-indexer.js`. No estima nada: lee
+los paquetes y extrae sus marcas de tiempo de verdad (`ptsAt`), construyendo una
+lista de segmentos con byte de inicio, byte de fin y duración.
+
+Y `proxy.js` ya lo usa para algo parecido, en `sendVirtualHls` (línea 341):
+**fabrica un manifiesto HLS falso** del vídeo, con una entrada por segmento:
+
+```
+#EXT-X-BYTERANGE:<tamaño>@<byte de inicio>
+```
+
+Eso es **exactamente lo que hace DASH en `youtube`**: un índice de tiempo a bytes.
+Lo tienes construido.
+
+**La idea:** que el salto en Modo fluido, en vez de estimar con una regla de tres,
+**pregunte al índice** por el byte donde empieza el segmento que contiene el minuto
+50. Pasaría de una posición aproximada a la exacta, y FFmpeg arrancaría justo en un
+límite de segmento, que es donde mejor arranca.
+
+**Las preguntas que habría que responder antes**, y que no puedo contestar solo
+leyendo:
+
+- ¿El índice está completo cuando hace falta? `ts-indexer` va indexando mientras
+  lee (`complete` es `false` hasta el final). Si para saltar al minuto 50 hay que
+  indexar hasta ahí, no se gana nada. Puede que acepte indexar por partes
+  —`readRange` sugiere que sí—, pero hay que comprobarlo.
+- ¿Cuánto cuesta indexar? Leer paquetes de 188 bytes buscando marcas de tiempo
+  tiene un coste, y en una tele de 1 GB puede no ser gratis.
+
+Si el índice **no** se puede consultar por un punto concreto sin recorrer todo,
+entonces la mejora realista es más modesta: **afinar la estimación**. Por ejemplo,
+estimar, leer un trozo pequeño de ahí, mirar su marca de tiempo real y corregir.
+Dos o tres intentos y caes muy cerca. Sigue siendo mejor que una regla de tres.
+
+### Qué esperar de forma realista
+
+Conviene ser honesto: **no va a quedar como `youtube`**. Allí no se rearranca nada
+y el índice viene dado por el servidor. Aquí siempre habrá un FFmpeg que arrancar.
+
+Lo alcanzable es que el salto lejano **tarde parecido a un salto corto**, en vez de
+notablemente más. Eso ya sería una mejora grande en el uso.
+
+### Y lo primero, otra vez: medir
+
+Lo mismo que dije en el punto 7, pero ahora con los tramos claros. Registrar
+cuánto tarda cada uno:
+
+1. Confirmar el salto en la interfaz.
+2. `probeLength` (saber el tamaño del archivo).
+3. Arrancar FFmpeg y su sondeo.
+4. Primer fotograma en pantalla.
+
+Si el grueso está en el 3, la mejora es el índice. Si está en el 2, hay que
+cachear el tamaño. Si está en el 4, es el descodificador y no hay mucho que hacer.
+
+Tú ya trabajas así: la secuencia HLS defectuosa la arreglaste **después** de
+medirla, y el «inicio por bytes» salió de medir esos 46 segundos. Es el mismo
+método.
+
+### Aviso
+
+Modo fluido y `ffmpeg-relay.js` son **zona protegida**. Cambiar el cálculo del
+offset necesita **«modificar Modo Fluido»** — las dos autorizaciones anteriores de
+esta parte (2026-11-17 y 2026-12-02) están anotadas en el código, así que el
+procedimiento ya lo tienes rodado.
+
+---
+
 ## El orden que yo seguiría
 
 1. **La caché de carátulas en webOS** — se nota enseguida, no toca nada protegido.
